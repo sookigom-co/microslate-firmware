@@ -1,14 +1,16 @@
 #include "wifi_sync.h"
 #include "config.h"
 #include "file_manager.h"
-#include "sd_backup.h"
+#include "wifi_store.h"
 
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <SDCardManager.h>
-#include <Preferences.h>
+
+#include <memory>
+#include <new>
 
 // --- Internal state ---
 static WebServer* server = nullptr;
@@ -24,25 +26,26 @@ struct NetworkInfo {
   char ssid[33];
   int  rssi;
   bool encrypted;
-  bool saved;  // Has stored password in NVS
+  bool saved;  // Has a saved password
 };
 static NetworkInfo networks[MAX_NETWORKS];
 static int networkCount = 0;
 static int selectedNet = 0;
 
 // --- Password entry ---
-static constexpr int MAX_PASSWORD_LEN = 63;
+static constexpr int MAX_PASSWORD_LEN = wifi_store::MAX_PASSWORD_BYTES;
 static char passwordBuf[MAX_PASSWORD_LEN + 1] = "";
 static int  passwordLen = 0;
 
-// --- NVS credential storage ---
-static Preferences wifiPrefs;
-static constexpr int MAX_SAVED_NETWORKS = 4;
+// --- Saved networks (/.config/wifi.json, shared with CrossPoint), held only while sync runs ---
+static std::unique_ptr<wifi_store::List> savedList;
+static bool savedListWritable = false;  // false while the file cannot be read, so a save cannot wipe it
 
 static void loadSavedCredentials();
 static bool getSavedPassword(const char* ssid, char* passBuf, int passBufSize);
-static void saveCredential(const char* ssid, const char* pass);
+static const char* saveCredential(const char* ssid, const char* pass);
 static void forgetCredential(const char* ssid);
+static void rememberLastConnected(const char* ssid);
 
 // --- Connecting state ---
 static unsigned long connectStartMs = 0;
@@ -109,150 +112,58 @@ static void addSyncLogEntry(const char* fmt, const char* filename) {
 }
 
 // =========================================================================
-// SD card backup for WiFi credentials
+// Saved networks
 // =========================================================================
 
-static constexpr char WIFI_BACKUP_PATH[] = "/.config/microslate/wifi.json";
-
-static void writeWifiBackup() {
-    static char buf[512];
-    int count = wifiPrefs.getInt("wifi_count", 0);
-    snprintf(buf, sizeof(buf), "{\"count\":%d", count);
-    for (int i = 0; i < count && i < MAX_SAVED_NETWORKS; i++) {
-        char sKey[16], pKey[16];
-        snprintf(sKey, sizeof(sKey), "wifi_ssid_%d", i);
-        snprintf(pKey, sizeof(pKey), "wifi_pass_%d", i);
-        String ssid = wifiPrefs.getString(sKey, "");
-        String pass = wifiPrefs.getString(pKey, "");
-        char tmp[16];
-        snprintf(tmp, sizeof(tmp), ",\"s%d\":\"", i);  strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
-        jsonAppendStr(buf, sizeof(buf), ssid.c_str());  strncat(buf, "\"", sizeof(buf) - strlen(buf) - 1);
-        snprintf(tmp, sizeof(tmp), ",\"p%d\":\"", i);  strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
-        jsonAppendStr(buf, sizeof(buf), pass.c_str());  strncat(buf, "\"", sizeof(buf) - strlen(buf) - 1);
-    }
-    strncat(buf, "}", sizeof(buf) - strlen(buf) - 1);
-    sdEnsureMicroslateDir();
-    sdWriteFile(WIFI_BACKUP_PATH, buf);
+static void loadSavedList() {
+  savedList.reset(new (std::nothrow) wifi_store::List);
+  if (!savedList) {
+    savedListWritable = false;
+    return;
+  }
+  savedListWritable = wifi_store::load(*savedList) != wifi_store::LoadResult::Error;
+  if (!savedListWritable) {
+    DBG_PRINTLN("[SYNC] wifi.json unreadable; networks will not be saved");
+  }
 }
 
-static void restoreWifiBackup() {
-    static char buf[512];
-    if (!sdReadFile(WIFI_BACKUP_PATH, buf, sizeof(buf))) return;
-    int count = jsonGetInt(buf, "count");
-    if (count <= 0) return;
-    for (int i = 0; i < count && i < MAX_SAVED_NETWORKS; i++) {
-        char sKey[16], pKey[16], sNvs[16], pNvs[16];
-        snprintf(sKey, sizeof(sKey), "s%d", i);
-        snprintf(pKey, sizeof(pKey), "p%d", i);
-        snprintf(sNvs, sizeof(sNvs), "wifi_ssid_%d", i);
-        snprintf(pNvs, sizeof(pNvs), "wifi_pass_%d", i);
-        char ssid[64] = "", pass[128] = "";
-        jsonGetStr(buf, sKey, ssid, sizeof(ssid));
-        jsonGetStr(buf, pKey, pass, sizeof(pass));
-        if (ssid[0]) {
-            wifiPrefs.putString(sNvs, ssid);
-            wifiPrefs.putString(pNvs, pass);
-        }
-    }
-    wifiPrefs.putInt("wifi_count", count);
-    DBG_PRINTF("[SYNC] Restored %d WiFi credential(s) from SD backup\n", count);
+static bool storeSavedList() {
+  return savedList && savedListWritable && wifi_store::save(*savedList);
 }
-
-// =========================================================================
-// NVS credential storage
-// =========================================================================
 
 static void loadSavedCredentials() {
-  // Mark networks that have saved passwords
-  int count = wifiPrefs.getInt("wifi_count", 0);
   for (int i = 0; i < networkCount; i++) {
-    networks[i].saved = false;
-    for (int j = 0; j < count && j < MAX_SAVED_NETWORKS; j++) {
-      char key[16];
-      snprintf(key, sizeof(key), "wifi_ssid_%d", j);
-      String savedSSID = wifiPrefs.getString(key, "");
-      if (savedSSID.length() > 0 && strcmp(savedSSID.c_str(), networks[i].ssid) == 0) {
-        networks[i].saved = true;
-        break;
-      }
-    }
+    networks[i].saved = savedList && wifi_store::find(*savedList, networks[i].ssid) >= 0;
   }
 }
 
 static bool getSavedPassword(const char* ssid, char* passBuf, int passBufSize) {
-  int count = wifiPrefs.getInt("wifi_count", 0);
-  for (int i = 0; i < count && i < MAX_SAVED_NETWORKS; i++) {
-    char sKey[16], pKey[16];
-    snprintf(sKey, sizeof(sKey), "wifi_ssid_%d", i);
-    snprintf(pKey, sizeof(pKey), "wifi_pass_%d", i);
-    String savedSSID = wifiPrefs.getString(sKey, "");
-    if (savedSSID.length() > 0 && strcmp(savedSSID.c_str(), ssid) == 0) {
-      String savedPass = wifiPrefs.getString(pKey, "");
-      strncpy(passBuf, savedPass.c_str(), passBufSize - 1);
-      passBuf[passBufSize - 1] = '\0';
-      return true;
-    }
-  }
-  return false;
+  if (!savedList) return false;
+  const int idx = wifi_store::find(*savedList, ssid);
+  if (idx < 0) return false;
+  strncpy(passBuf, savedList->entries[idx].password, passBufSize - 1);
+  passBuf[passBufSize - 1] = '\0';
+  return true;
 }
 
-static void saveCredential(const char* ssid, const char* pass) {
-  int count = wifiPrefs.getInt("wifi_count", 0);
-
-  // Check if already saved — update in place
-  for (int i = 0; i < count && i < MAX_SAVED_NETWORKS; i++) {
-    char sKey[16], pKey[16];
-    snprintf(sKey, sizeof(sKey), "wifi_ssid_%d", i);
-    snprintf(pKey, sizeof(pKey), "wifi_pass_%d", i);
-    String savedSSID = wifiPrefs.getString(sKey, "");
-    if (savedSSID.length() > 0 && strcmp(savedSSID.c_str(), ssid) == 0) {
-      wifiPrefs.putString(pKey, pass);
-      return;
-    }
-  }
-
-  // Add new entry (wrap around if full)
-  int slot = count < MAX_SAVED_NETWORKS ? count : (count % MAX_SAVED_NETWORKS);
-  char sKey[16], pKey[16];
-  snprintf(sKey, sizeof(sKey), "wifi_ssid_%d", slot);
-  snprintf(pKey, sizeof(pKey), "wifi_pass_%d", slot);
-  wifiPrefs.putString(sKey, ssid);
-  wifiPrefs.putString(pKey, pass);
-  if (count < MAX_SAVED_NETWORKS) {
-    wifiPrefs.putInt("wifi_count", count + 1);
-  }
-  writeWifiBackup();
+// nullptr when saved, otherwise the reason shown on screen.
+static const char* saveCredential(const char* ssid, const char* pass) {
+  if (!savedList) return "out of memory";
+  if (!savedListWritable) return "wifi.json unreadable";
+  if (!wifi_store::upsert(*savedList, ssid, pass)) return "list full (8)";
+  wifi_store::setLastConnected(*savedList, ssid);
+  return storeSavedList() ? nullptr : "SD write failed";
 }
 
 static void forgetCredential(const char* ssid) {
-  int count = wifiPrefs.getInt("wifi_count", 0);
-  for (int i = 0; i < count && i < MAX_SAVED_NETWORKS; i++) {
-    char sKey[16];
-    snprintf(sKey, sizeof(sKey), "wifi_ssid_%d", i);
-    String savedSSID = wifiPrefs.getString(sKey, "");
-    if (savedSSID.length() > 0 && strcmp(savedSSID.c_str(), ssid) == 0) {
-      // Shift remaining entries down
-      for (int j = i; j < count - 1 && j < MAX_SAVED_NETWORKS - 1; j++) {
-        char srcS[16], srcP[16], dstS[16], dstP[16];
-        snprintf(srcS, sizeof(srcS), "wifi_ssid_%d", j + 1);
-        snprintf(srcP, sizeof(srcP), "wifi_pass_%d", j + 1);
-        snprintf(dstS, sizeof(dstS), "wifi_ssid_%d", j);
-        snprintf(dstP, sizeof(dstP), "wifi_pass_%d", j);
-        wifiPrefs.putString(dstS, wifiPrefs.getString(srcS, ""));
-        wifiPrefs.putString(dstP, wifiPrefs.getString(srcP, ""));
-      }
-      // Clear last slot
-      int lastIdx = count - 1;
-      char lastS[16], lastP[16];
-      snprintf(lastS, sizeof(lastS), "wifi_ssid_%d", lastIdx);
-      snprintf(lastP, sizeof(lastP), "wifi_pass_%d", lastIdx);
-      wifiPrefs.remove(lastS);
-      wifiPrefs.remove(lastP);
-      wifiPrefs.putInt("wifi_count", count - 1);
-      writeWifiBackup();
-      return;
-    }
-  }
+  if (savedList && wifi_store::remove(*savedList, ssid)) storeSavedList();
+}
+
+// CrossPoint tries lastConnectedSsid first on its next connection.
+static void rememberLastConnected(const char* ssid) {
+  if (!savedList || strcmp(savedList->lastConnected, ssid) == 0) return;
+  wifi_store::setLastConnected(*savedList, ssid);
+  storeSavedList();
 }
 
 // =========================================================================
@@ -402,6 +313,7 @@ static void enterDoneState() {
 
 static void pollConnection() {
   if (WiFi.status() == WL_CONNECTED) {
+    if (usedSavedPassword) rememberLastConnected(connectingSSID);
     // If we used a manually entered password, prompt to save first
     if (!usedSavedPassword) {
       syncState = SyncState::SAVE_PROMPT;
@@ -658,9 +570,16 @@ void syncHandleKey(uint8_t keyCode, uint8_t modifiers) {
     case SyncState::SAVE_PROMPT:
       // Up = Yes (save), Down = No (skip)
       if (keyCode == HID_KEY_UP || keyCode == HID_KEY_ENTER) {
-        saveCredential(connectingSSID, passwordBuf);
-        DBG_PRINTF("[SYNC] Saved credentials for %s\n", connectingSSID);
+        const char* error = saveCredential(connectingSSID, passwordBuf);
         enterSyncingState();
+        if (error) {
+          // The IP stays first: the PC needs it.
+          const size_t ipLen = strlen(statusText);
+          snprintf(statusText + ipLen, sizeof(statusText) - ipLen, "  Not saved: %s", error);
+          DBG_PRINTF("[SYNC] %s not saved: %s\n", connectingSSID, error);
+        } else {
+          DBG_PRINTF("[SYNC] Saved credentials for %s\n", connectingSSID);
+        }
       } else if (keyCode == HID_KEY_DOWN || keyCode == HID_KEY_ESCAPE) {
         enterSyncingState();
       }
@@ -689,8 +608,7 @@ void syncHandleKey(uint8_t keyCode, uint8_t modifiers) {
 void wifiSyncStart() {
   if (syncActive) return;
   syncActive = true;
-  wifiPrefs.begin("wifi_creds", false);
-  if (!wifiPrefs.isKey("wifi_count")) restoreWifiBackup();
+  loadSavedList();
   resetSyncTracking();
 
   beginScan();
@@ -705,7 +623,8 @@ void wifiSyncStop() {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
 
-  wifiPrefs.end();
+  savedList.reset();
+  savedListWritable = false;
   syncActive = false;
   networkCount = 0;
   passwordBuf[0] = '\0';
