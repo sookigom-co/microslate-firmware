@@ -570,7 +570,7 @@ static void nvs_clearSlot(int idx) {
 
 // --- SD card backup for BLE pairing ---
 
-static constexpr char BLE_BACKUP_PATH[] = "/microslate/ble_kb.json";
+static constexpr char BLE_BACKUP_PATH[] = "/.config/microslate/ble_kb.json";
 
 // Set from the ble_conn task when a new keyboard is stored; consumed by bleLoop()
 // on the main task, which owns all SPI (display + SD) access.
@@ -594,7 +594,7 @@ static void writeBleBackup() {
         strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
     }
     strncat(buf, "}", sizeof(buf) - strlen(buf) - 1);
-    if (!SdMan.exists("/microslate")) SdMan.mkdir("/microslate");
+    sdEnsureMicroslateDir();
     sdWriteFile(BLE_BACKUP_PATH, buf);
 }
 
