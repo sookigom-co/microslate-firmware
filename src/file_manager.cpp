@@ -1,4 +1,5 @@
 #include "file_manager.h"
+#include "config_migration.h"
 #include "text_editor.h"
 #include <Arduino.h>
 #include <SDCardManager.h>
@@ -123,6 +124,7 @@ void fileManagerSetup() {
   }
 
   recoverTempFiles();   // reconcile any .tmp left by a crash mid-save
+  configMigrateLegacyLayout();  // while the card is awake, before any backup is read
 
   DBG_PRINTLN("SD Card initialized");
   refreshFileList();

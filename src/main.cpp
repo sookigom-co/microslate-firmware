@@ -303,7 +303,7 @@ void setup() {
   // Restore UI prefs from SD backup if NVS was wiped by a firmware flash
   if (!uiPrefs.isKey("orient")) {
     static char uiBuf[160];
-    if (sdReadFile("/microslate/ui_prefs.json", uiBuf, sizeof(uiBuf))) {
+    if (sdReadFile("/.config/microslate/ui_prefs.json", uiBuf, sizeof(uiBuf))) {
       int o  = jsonGetInt(uiBuf, "orient");
       int d  = jsonGetInt(uiBuf, "dark");
       int wm = jsonGetInt(uiBuf, "writeMode");
@@ -844,8 +844,8 @@ void loop() {
              (int)currentOrientation, darkMode ? 1 : 0,
              (int)writingMode, (int)fontSize, showWordCount ? 1 : 0,
              (int)currentKeyboardLayout, (int)getLanguage());
-    if (!SdMan.exists("/microslate")) SdMan.mkdir("/microslate");
-    sdWriteFile("/microslate/ui_prefs.json", uiBuf);
+    sdEnsureMicroslateDir();
+    sdWriteFile("/.config/microslate/ui_prefs.json", uiBuf);
   }
 
   // Check for idle timeout (skip while WiFi sync is active)

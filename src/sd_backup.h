@@ -2,6 +2,14 @@
 #include <SDCardManager.h>
 #include <cstring>
 
+// MicroSlate's own folder on the card; /.config is shared with CrossPoint.
+static constexpr char MICROSLATE_DIR[] = "/.config/microslate";
+
+// Creates /.config/microslate, and /.config with it, when missing.
+static inline void sdEnsureMicroslateDir() {
+    if (!SdMan.exists(MICROSLATE_DIR)) SdMan.mkdir(MICROSLATE_DIR);
+}
+
 // Read entire file into buf. Returns false if missing or too large.
 static inline bool sdReadFile(const char* path, char* buf, size_t bufSize) {
     if (!SdMan.exists(path)) return false;
