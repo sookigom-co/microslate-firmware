@@ -26,7 +26,7 @@ A dedicated writing firmware for the **Xteink X4** e-paper device. Pairs with an
 - **WiFi Sync** — one-button backup of all notes to your PC over WiFi. Saves network credentials for instant reconnect. Read-only server — nothing on the device can be modified over the network
 - **Standalone Build** — all libraries are bundled in the repo; no sibling projects required
 - **Dual-Boot** — optional combined firmware that includes CrossPoint (an e-reader) in a second OTA slot. A "CrossPoint" entry appears in the main menu; selecting it reboots into the reader. CrossPoint gains a reciprocal "MicroSlate" entry. Both apps work normally when flashed standalone.
-- **Settings Backup** — BLE pairing info, WiFi credentials, and UI preferences are backed up to the SD card as JSON files. They are silently restored after a firmware flash so you don't need to re-pair your keyboard or re-enter WiFi passwords.
+- **Settings Backup** — BLE pairing info and UI preferences are backed up to the SD card as JSON files in `/.config/microslate/`. They are silently restored after a firmware flash so you don't need to re-pair your keyboard. Saved WiFi networks live only on the SD card, in `/.config/wifi.json`, the same file CrossPoint uses (passwords are obfuscated with the device's MAC address, not stored in plain text). On the first boot after updating, the old `/microslate/` folder becomes `/.config/microslate/` and networks saved by an older build are moved into `/.config/wifi.json`.
 
 ## Hardware Requirements
 
@@ -265,6 +265,8 @@ xteink-writer-firmware/
 │   ├── file_manager.cpp  — SD card file operations
 │   ├── ui_renderer.cpp   — screen rendering for all UI modes
 │   ├── wifi_sync.cpp     — WiFi sync server and state machine
+│   ├── wifi_store.cpp    — saved WiFi networks in the shared /.config/wifi.json
+│   ├── config_migration.cpp — one-time move of an older card to the /.config layout
 │   └── config.h          — enums, buffer sizes, constants
 ├── sync/
 │   ├── microslate_sync.py   — PC sync script (Python, cross-platform)
