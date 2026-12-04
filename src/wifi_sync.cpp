@@ -149,11 +149,11 @@ static bool getSavedPassword(const char* ssid, char* passBuf, int passBufSize) {
 
 // nullptr when saved, otherwise the reason shown on screen.
 static const char* saveCredential(const char* ssid, const char* pass) {
-  if (!savedList) return "out of memory";
-  if (!savedListWritable) return "wifi.json unreadable";
-  if (!wifi_store::upsert(*savedList, ssid, pass)) return "list full (8)";
+  if (!savedList) return tr(StrId::SAVE_ERR_MEMORY);
+  if (!savedListWritable) return tr(StrId::SAVE_ERR_UNREADABLE);
+  if (!wifi_store::upsert(*savedList, ssid, pass)) return tr(StrId::SAVE_ERR_FULL);
   wifi_store::setLastConnected(*savedList, ssid);
-  return storeSavedList() ? nullptr : "SD write failed";
+  return storeSavedList() ? nullptr : tr(StrId::SAVE_ERR_WRITE);
 }
 
 static void forgetCredential(const char* ssid) {
@@ -578,7 +578,7 @@ void syncHandleKey(uint8_t keyCode, uint8_t modifiers) {
         if (error) {
           // The IP stays first: the PC needs it.
           const size_t ipLen = strlen(statusText);
-          snprintf(statusText + ipLen, sizeof(statusText) - ipLen, "  Not saved: %s", error);
+          snprintf(statusText + ipLen, sizeof(statusText) - ipLen, tr(StrId::NOT_SAVED_FMT), error);
           DBG_PRINTF("[SYNC] %s not saved: %s\n", connectingSSID, error);
         } else {
           DBG_PRINTF("[SYNC] Saved credentials for %s\n", connectingSSID);

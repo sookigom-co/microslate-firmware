@@ -126,6 +126,11 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(HINT_YES_NO_ARROWS, "Enter/Up: Yes   Down/Esc: No", "Enter/위: 예   아래/Esc: 아니오") \
   X(SAVED_PW_FAILED,    "Saved password failed", "저장된 비밀번호로 연결 실패") \
   X(FORGET_PASSWORD,    "Forget saved password?", "저장된 비밀번호를 삭제할까요?") \
+  X(NOT_SAVED_FMT,      "  Not saved: %s", "  저장 안 됨: %s") \
+  X(SAVE_ERR_FULL,      "list full (8)",   "목록 가득 (8)") \
+  X(SAVE_ERR_UNREADABLE,"wifi.json unreadable", "wifi.json 오류") \
+  X(SAVE_ERR_WRITE,     "SD write failed", "SD 쓰기 실패") \
+  X(SAVE_ERR_MEMORY,    "out of memory",   "메모리 부족") \
   /* sleep screen */ \
   X(ASLEEP,             "Asleep",          "절전 중") \
   X(HOLD_POWER,         "Hold Power to wake", "전원 버튼을 길게 눌러 깨우기")
