@@ -1720,6 +1720,7 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
     case BLEState::CONNECTING:   status = "Connecting..."; break;
     case BLEState::DISCONNECTED: status = "Not connected"; break;
   }
+  if (bleUnavailable()) status = "Bluetooth did not start: restart the device";
   const int statusY = HDR_H + 4;
   const int detailY = statusY + lhUi + 2;
   drawClippedText(renderer, FONT_UI, 10, statusY, status, sw - 20, tc, EpdFontFamily::BOLD);

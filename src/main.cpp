@@ -226,6 +226,31 @@ static void updateScreen() {
   touchScrollDiscard();  // drop scroll requests the screen had no list to take
 }
 
+#ifndef RELEASE_BUILD
+// Debug build: light sleep drops the USB serial port, so stay awake while USB is plugged in and for the first minute.
+static void keepUsbSerialUp() {
+  static esp_pm_lock_handle_t lock = nullptr;
+  static bool held = false;
+  if (!lock && esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "usb-serial", &lock) != ESP_OK) return;
+  const bool want = millis() < 60000 || gpio.isUsbConnected();
+  if (want == held) return;
+  if (want) esp_pm_lock_acquire(lock);
+  else esp_pm_lock_release(lock);
+  held = want;
+}
+
+// Debug build: the heap 5 s after start and then every 30 s, for the hardware check.
+static void logHeap() {
+  static unsigned long next = 5000;
+  if (millis() < next) return;
+  next = millis() + 30000;
+  DBG_PRINTF("[HEAP] up=%lus screen=%d ble=%d free=%u largest=%u lowest=%u\n", millis() / 1000, (int)currentState,
+             (int)getConnectionState(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+}
+#endif
+
 void setup() {
   BoardConfig::holdPowerRails();  // Sticky: PWR_HOLD/PWR_LOCK must be driven before anything else
   DBG_INIT();
@@ -298,6 +323,9 @@ void setup() {
   keyboardLayoutsInit(uiprefs::layoutFile(), uiprefs::legacyLayout());   // reads /microslate/layouts on the SD card
 
   bleSetup();
+#ifndef RELEASE_BUILD
+  keepUsbSerialUp();
+#endif
 
   // Enable automatic light sleep between loop iterations.
   // CONFIG_PM_ENABLE and CONFIG_FREERTOS_USE_TICKLESS_IDLE come from
@@ -667,6 +695,10 @@ void loop() {
 
   // --- GPIO first: always poll buttons before anything else ---
   gpio.update();
+#ifndef RELEASE_BUILD
+  keepUsbSerialUp();
+  logHeap();
+#endif
 
   // Control auto-reconnect based on UI state
   static UIState lastState = UIState::MAIN_MENU;

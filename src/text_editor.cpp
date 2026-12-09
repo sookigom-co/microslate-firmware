@@ -236,7 +236,6 @@ static void* editorAlloc(size_t bytes) {
 void editorInit() {
   if (!textBuffer) {
     textBuffer = (char*)editorAlloc(TEXT_BUFFER_SIZE);
-    clipboard = (char*)editorAlloc(TEXT_BUFFER_SIZE);
     lines.grow = growLines;
     growLines(lines, 1);
     uint8_t* hist = (uint8_t*)editorAlloc(UNDO_HISTORY_SIZE);   // no memory: undo is off, nothing else changes
@@ -599,20 +598,26 @@ void editorSelectAll() {
 
 bool editorHasClipboard() { return clipboardLen > 0; }
 
-void editorCopy() {
+// The clipboard holds only what was copied: a full-size buffer cost the X4 16 KB from boot (2026-12-09).
+bool editorCopy() {
   int lo, hi;
-  if (!editorGetSelectionRange(&lo, &hi)) return;
+  if (!editorGetSelectionRange(&lo, &hi)) return false;
   size_t n = (size_t)(hi - lo);
   if (n >= TEXT_BUFFER_SIZE) n = TEXT_BUFFER_SIZE - 1;
+  free(clipboard);
+  clipboard = (char*)editorAlloc(n + 1);
+  clipboardLen = 0;
+  if (!clipboard) return false;   // no memory: the clipboard is empty, the text is untouched
   memcpy(clipboard, textBuffer + lo, n);
   clipboard[n] = '\0';
   clipboardLen = n;
+  return true;
 }
 
 void editorCut() {
   int lo, hi;
   if (!editorGetSelectionRange(&lo, &hi)) return;
-  editorCopy();
+  if (!editorCopy()) return;   // never delete text that was not copied
   selectionAnchor = -1;
   recordChange(lo, hi - lo, nullptr, 0, edhist::Kind::Other);
   deleteByteRange(lo, hi);  // sets cursor = lo, recalculates

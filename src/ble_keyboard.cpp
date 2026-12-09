@@ -147,6 +147,10 @@ static bool nvs_loadHandles(int idx);
 static void nvs_saveHandles(int idx);
 static void nvs_setNeedsRepair(int idx, bool on);
 
+// The screen lists 32 devices at most; a crowded room otherwise filled the heap during a search (X4, 2026-12-09).
+static constexpr size_t kMaxDiscovered = 32;
+static int bleDeviceRank(const BleDeviceInfo& d);
+
 // Helper: upsert device into discovered list
 static void upsertDevice(const BleDeviceInfo& info) {
   for (auto &d : discoveredDevices) {
@@ -167,7 +171,17 @@ static void upsertDevice(const BleDeviceInfo& info) {
       return;
     }
   }
-  discoveredDevices.push_back(info);
+  if (discoveredDevices.size() < kMaxDiscovered) {
+    discoveredDevices.push_back(info);
+    return;
+  }
+  // Full: replace the lowest-ranked, weakest entry when the new device ranks higher, so a keyboard is never dropped.
+  auto worst = std::max_element(discoveredDevices.begin(), discoveredDevices.end(),
+                                [](const BleDeviceInfo& a, const BleDeviceInfo& b) {
+                                  const int ra = bleDeviceRank(a), rb = bleDeviceRank(b);
+                                  return ra != rb ? ra < rb : a.rssi > b.rssi;
+                                });
+  if (bleDeviceRank(info) < bleDeviceRank(*worst)) *worst = info;
 }
 
 // --- Retry backoff ---
@@ -922,13 +936,17 @@ static void connectWorkerLoop(void*) {
 // sufficient before but overflows during full service discovery on the Logitech.
 // Raised from 20480: keyboards with even heavier service trees (e.g. some split/ZMK
 // boards) still panicked during discovery at 20480.
+// The stack is static: a 32 KB heap block was not always left at boot on the X4 (2026-12-09).
+static constexpr uint32_t kConnectStackBytes = 32768;
+static StackType_t connectStack[kConnectStackBytes / sizeof(StackType_t)];
+static StaticTask_t connectTcb;
+
 static bool ensureConnectWorker() {
   if (connectWorker) return true;
-  if (xTaskCreate(connectWorkerLoop, "ble_conn", 32768, NULL, 1, &connectWorker) == pdPASS) return true;
-  connectWorker = nullptr;
-  DBG_PRINTF("[BLE] Could not start the connect task: %u bytes free, largest block %u\n",
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  connectWorker = xTaskCreateStatic(connectWorkerLoop, "ble_conn", kConnectStackBytes, NULL, 1, connectStack,
+                                    &connectTcb);
+  if (connectWorker) return true;
+  DBG_PRINTLN("[BLE] Could not start the connect task");
   return false;
 }
 
@@ -1178,8 +1196,15 @@ void cycleBleTxPower(int dir) {
   prefs.putChar("tx_power", kTxPowerSteps[g_txPowerIdx]);  // persist chosen dBm
 }
 
+static bool bleStartFailed = false;   // the radio or the connect task did not start: no keyboard this boot
+bool bleUnavailable() { return bleStartFailed; }
+
 void bleSetup() {
-  NimBLEDevice::init("MicroSlate");
+  if (!NimBLEDevice::init("MicroSlate")) {
+    DBG_PRINTLN("[BLE] Could not start Bluetooth");
+    bleStartFailed = true;
+    return;
+  }
   // Pairing as computers do it: bond, MITM, LE Secure Connections, and a display for the code (onPassKeyDisplay).
   // Some keyboards (the Microsoft Universal Foldable among them) refuse pairing without a code. Secure Connections
   // stays on: keyboards advertising BT 5.0 often refuse Legacy pairing. Keys: encryption and identity both ways, so a
@@ -1249,7 +1274,7 @@ void bleSetup() {
 #endif
 
   bleState = BLEState::DISCONNECTED;
-  ensureConnectWorker();   // now, while memory is plentiful
+  if (!ensureConnectWorker()) bleStartFailed = true;
   if (pairedCount > 0) {
     DBG_PRINTF("[BLE] %d paired keyboard(s); waiting for one to advertise\n", pairedCount);
   } else {
@@ -1258,6 +1283,7 @@ void bleSetup() {
 }
 
 void bleLoop() {
+  if (bleStartFailed) return;
   // Flush a deferred SD backup requested by the ble_conn task (first-time pairing).
   // Runs here on the main task so it can never overlap an e-ink refresh on the
   // shared SPI bus. Wait until the connect task has fully exited.
@@ -1353,6 +1379,7 @@ void cancelPendingConnection() {
 
 void startDeviceScan(bool keepList) {
   cancelPendingConnection();
+  if (bleStartFailed) return;
 
   bgScanStop();
   NimBLEDevice::getScan()->stop();
@@ -1365,7 +1392,7 @@ void startDeviceScan(bool keepList) {
   scan->setFilterPolicy(BLE_HCI_SCAN_FILT_NO_WL);
   scan->setInterval(1349);
   scan->setWindow(449);
-  scan->setMaxResults(0xFF);
+  scan->setMaxResults(0);   // callbacks only: the list below is the one copy
   scan->setDuplicateFilter(1);
   scan->setActiveScan(true);
   scan->start(5000, false);  // One-shot 5-second scan (2.x API takes milliseconds)

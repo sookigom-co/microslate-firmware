@@ -30,6 +30,7 @@ int getVisibleDeviceIndices(bool showAll, int* idxOut, int maxOut,
 
 void bleSetup();
 void bleLoop();
+bool bleUnavailable();        // Bluetooth or its connect task did not start at boot; a restart is needed
 bool isKeyboardConnected();
 bool bleConnectBusy();        // a connection was asked for or is being made (pairing code included)
 uint8_t bleHeldModifiers();   // Shift/Ctrl/Alt/Win bits held now (from the last report)

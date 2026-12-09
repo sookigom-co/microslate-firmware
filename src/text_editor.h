@@ -51,7 +51,7 @@ void editorSelectAll();
 bool editorHasSelection();
 bool editorGetSelectionRange(int* lo, int* hi);
 bool editorHasClipboard();
-void editorCopy();
+bool editorCopy();   // false: nothing selected, or no memory for the copy
 void editorCut();
 void editorPaste();
 
