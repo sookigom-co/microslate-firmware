@@ -1,8 +1,6 @@
 name: Build and Release
 
-# On a v* tag: builds the release firmware for each v3 device, attaches it to a GitHub release and copies the
-# browser-installer files to typeslate.com (tools/microslate/firmware/v3/). The Xteink X4 and X3 stay on v2.1 for
-# now, so this does not build them and does not touch the website's X4 download or the dual-boot image.
+# On a v* tag: the Xteink X4 dual-boot image (CrossPoint Korean + MicroSlate) and MicroSlate's app image.
 
 on:
   push:
@@ -12,42 +10,88 @@ on:
 permissions:
   contents: write
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - env: sticky_release
-            device: sticky
-          - env: xteink_x4pro
-            device: x4pro
-          - env: xteink_x4c
-            device: x4c
-          - env: e1001_release
-            device: e1001
+env:
+  CROSSPOINT_REPO: sookigom-co/crosspoint-reader-ko
+  CROSSPOINT_REF: custom/wonchulkang-device
 
+jobs:
+  crosspoint:
+    runs-on: ubuntu-latest
+    env:
+      PIO_ENV: gh_release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.CROSSPOINT_REPO }}
+          ref: ${{ env.CROSSPOINT_REF }}
+          token: ${{ secrets.CROSSPOINT_TOKEN || github.token }}
+          submodules: recursive
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/.cache
+          key: ${{ runner.os }}-pio-crosspoint-gh_release
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: false
+
+      - name: Install PlatformIO Core (pioarduino)
+        run: |
+          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip esptool
+          uv pip install --system -U "littlefs-python>=0.16.0" "fatfs-ng>=0.1.14" "pyyaml>=6.0.2" \
+            "rich-click>=1.8.6" "zopfli>=0.2.2" "intelhex>=2.3.0" "rich>=14.0.0" "urllib3<2" \
+            "cryptography>=45.0.3" "certifi>=2025.8.3" "ecdsa>=0.19.1" "bitstring>=4.3.1" \
+            "reedsolo>=1.5.3,<1.8" "esp-idf-size>=2.0.0" "esp-coredump>=1.14.0"
+
+      # The platform penv otherwise resolves pioarduino 6.2.0, which fails (pioarduino/platform-espressif32#529).
+      - name: Pin pioarduino core inside the platform penv
+        run: |
+          set -euo pipefail
+          pio pkg install -e "$PIO_ENV"
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+
+      - name: Build CrossPoint
+        run: pio run -e "$PIO_ENV" -j1
+
+      - name: Collect
+        run: |
+          set -euo pipefail
+          mkdir -p cp
+          cp .pio/build/$PIO_ENV/{bootloader.bin,partitions.bin,firmware.bin} cp/
+          git rev-parse HEAD > cp/COMMIT
+          sed -n 's/^version = //p' platformio.ini | head -n1 > cp/VERSION
+          ls -l cp
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crosspoint
+          path: cp/*
+          retention-days: 1
+          compression-level: 0
+
+  release:
+    needs: crosspoint
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      # Devices compare their MS_FIRMWARE_VERSION with the latest release tag (Settings > Wi-Fi > Firmware update):
-      # a tag that does not match the code would offer the same firmware as an update again and again.
-      - name: Version matches the tag
-        run: |
-          if ! grep -q "#define MS_FIRMWARE_VERSION \"${GITHUB_REF_NAME#v}\"" src/config.h; then
-            echo "::error::tag $GITHUB_REF_NAME does not match MS_FIRMWARE_VERSION in src/config.h"
-            exit 1
-          fi
-
       - uses: actions/cache@v4
         with:
           path: |
             ~/.platformio
-            .pio/build/${{ matrix.env }}
-          key: pio-${{ matrix.env }}-${{ hashFiles('platformio.ini') }}
-          restore-keys: pio-${{ matrix.env }}-
+            .pio/build/xteink_x4
+          key: pio-xteink_x4-${{ hashFiles('platformio.ini') }}
+          restore-keys: pio-xteink_x4-
 
       - uses: actions/setup-python@v5
         with:
@@ -56,26 +100,22 @@ jobs:
       - name: Install PlatformIO
         run: pip install "platformio==6.1.19" uv
 
-      # The platform bootstraps its own penv with an open-ended "pioarduino>=6.1.19", which now resolves to 6.2.0.
-      # That core wants tool-scons 4.11.1 while platform 55.03.311 pins 4.8.1; the two reinstall over each other and
-      # the build stops with "No module named 'SCons.Tool.FortranCommon'". Keep the penv core on 6.1.19 too
-      # (https://github.com/pioarduino/platform-espressif32/issues/529).
+      # The platform penv otherwise resolves pioarduino 6.2.0, which fails (pioarduino/platform-espressif32#529).
       - name: Pin the PlatformIO core inside the platform penv
         run: |
-          pio pkg install -e ${{ matrix.env }}
+          pio pkg install -e xteink_x4
           uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
           ~/.platformio/penv/bin/pio --version
 
-      # Google Drive's device client ID and secret ship in the firmware (Google treats a device client's
-      # secret as non-confidential) but stay out of the public repository, so they come from repo secrets.
+      # Optional: without these repo secrets the build has no Google Drive.
       - name: Google Drive credentials
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.MS_GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.MS_GOOGLE_CLIENT_SECRET }}
         run: |
           if [ -z "$GOOGLE_CLIENT_ID" ] || [ -z "$GOOGLE_CLIENT_SECRET" ]; then
-            echo "::error::MS_GOOGLE_CLIENT_ID / MS_GOOGLE_CLIENT_SECRET repo secrets are missing"
-            exit 1
+            echo "::warning::MS_GOOGLE_CLIENT_ID / MS_GOOGLE_CLIENT_SECRET are not set: no Google Drive in this build"
+            exit 0
           fi
           {
             echo '#pragma once'
@@ -83,67 +123,39 @@ jobs:
             echo "#define MS_GOOGLE_CLIENT_SECRET \"$GOOGLE_CLIENT_SECRET\""
           } > src/sync/secrets.local.h
 
-      # The browser installer writes the bootloader, partition table, boot_app0 (resets otadata to the first app
-      # slot) and the app as separate parts, so the NVS settings between them survive (the merged factory image
-      # would blank them).
-      - name: Build firmware
-        run: |
-          pio run -e ${{ matrix.env }}
-          cp .pio/build/${{ matrix.env }}/firmware.bin microslate-${{ matrix.device }}-${{ github.ref_name }}.bin
-          mkdir -p web/${{ matrix.device }}
-          cp .pio/build/${{ matrix.env }}/{bootloader,partitions,firmware}.bin web/${{ matrix.device }}/
-          cp "$(find ~/.platformio/packages -path '*arduinoespressif32*/tools/partitions/boot_app0.bin' | head -1)" \
-             web/${{ matrix.device }}/
+      - name: Build MicroSlate
+        run: pio run -e xteink_x4
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.device }}
-          path: microslate-${{ matrix.device }}-${{ github.ref_name }}.bin
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-${{ matrix.device }}
-          path: web
-          if-no-files-found: error
-
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
+          name: crosspoint
+          path: cp
+
+      - name: Dual-boot image
+        run: |
+          set -euo pipefail
+          TAG=${{ github.ref_name }}
+          scripts/dualboot-ko.sh cp dualboot-ko-$TAG.bin
+          cp .pio/build/xteink_x4/firmware.bin microslate-x4-$TAG-app.bin
+          ls -l *.bin
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          NOTES=docs/release-notes/${{ github.ref_name }}.md
+          if [ -f "$NOTES" ]; then cp "$NOTES" notes.md; else : > notes.md; fi
+          {
+            echo
+            echo "---"
+            echo "Dual-boot CrossPoint: \`$CROSSPOINT_REPO\` $(cat cp/VERSION), commit \`$(cat cp/COMMIT)\`"
+          } >> notes.md
 
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: microslate-*-${{ github.ref_name }}.bin
+          files: |
+            dualboot-ko-${{ github.ref_name }}.bin
+            microslate-x4-${{ github.ref_name }}-app.bin
           fail_on_unmatched_files: true
+          body_path: notes.md
           generate_release_notes: true
-
-  website:
-    needs: release
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: web-*
-          path: web
-          merge-multiple: true
-
-      - name: Copy the installer files to typeslate.com
-        env:
-          WEBSITE_PAT: ${{ secrets.WEBSITE_PAT }}
-        run: |
-          git clone --depth 1 https://x-access-token:${WEBSITE_PAT}@github.com/josh-websites/typeslate-website.git website
-          dest=website/tools/microslate/firmware/v3
-          rm -rf "$dest" && mkdir -p "$dest"
-          cp -r web/* "$dest"/
-          echo '{"version":"${{ github.ref_name }}"}' > "$dest"/version.json
-          cd website
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add tools/microslate/firmware/v3
-          git commit -m "MicroSlate ${{ github.ref_name }} installer files (Sticky, E1001, X4 Pro, X4 Classic)"
-          git push

@@ -16,9 +16,12 @@
 #include <Preferences.h>
 #include <SDCardManager.h>
 #include <WiFi.h>
+#include <esp_app_desc.h>
 #include <esp_image_format.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
+#include <esp_rom_crc.h>
+#include <spi_flash_mmap.h>
 
 #include <algorithm>
 #include <atomic>
@@ -43,6 +46,14 @@ constexpr const char* kDevice = "sticky";
 #else
 constexpr const char* kDevice = nullptr;   // E1001, X4, X3: no reader builds
 #endif
+
+// X4 with CrossPoint Korean: the reader has no marker; each app names itself in NVS ota_names (ota_<slot>).
+#if defined(FREEINK_DEVICE_X4) && FREEINK_DEVICE_X4
+constexpr bool kNamedSlots = true;
+#else
+constexpr bool kNamedSlots = false;
+#endif
+constexpr const char* kSlotNames = "ota_names";
 
 // Where the readers' repos live. Debug builds can name a local test server instead
 // (-DMS_READER_HOST=\"http://<machine>:<port>\", scripts/update-test-server.py); release builds use GitHub.
@@ -186,9 +197,96 @@ bool screenNeedsNewReader() {
 }
 bool fitsScreen(int idx, const char* tag) { return updrules::readerFitsScreen(kReaders[idx].id, tag, screenNeedsNewReader()); }
 
+void slotKey(const esp_partition_t* slot, char* key, size_t n) {
+  snprintf(key, n, "ota_%d", static_cast<int>(slot->subtype - ESP_PARTITION_SUBTYPE_APP_OTA_0));
+}
+
+// The other slot's app when its project name differs from ours; named from ota_names, else its project name.
+bool readNamedApp(msswitch::AppMarker& out) {
+  const esp_partition_t* other = msswitch::otherSlot();
+  esp_app_desc_t desc;
+  if (!other || esp_ota_get_partition_description(other, &desc) != ESP_OK) return false;
+  if (strncmp(desc.project_name, esp_app_get_description()->project_name, sizeof(desc.project_name)) == 0) return false;
+  out = {};
+  char key[8];
+  slotKey(other, key, sizeof(key));
+  Preferences p;
+  if (p.begin(kSlotNames, true)) {
+    snprintf(out.name, sizeof(out.name), "%s", p.getString(key, "").c_str());
+    p.end();
+  }
+  if (!out.name[0]) {
+    snprintf(out.name, sizeof(out.name), "%.*s", static_cast<int>(sizeof(desc.project_name)), desc.project_name);
+  }
+  return true;
+}
+
+void registerSlotName() {
+  const esp_partition_t* self = esp_ota_get_running_partition();
+  if (!self || self->subtype < ESP_PARTITION_SUBTYPE_APP_OTA_MIN || self->subtype >= ESP_PARTITION_SUBTYPE_APP_OTA_MAX) {
+    return;
+  }
+  char key[8];
+  slotKey(self, key, sizeof(key));
+  Preferences p;
+  if (!p.begin(kSlotNames, false)) return;
+  if (p.getString(key, "") != msswitch::self().name) p.putString(key, msswitch::self().name);
+  p.end();
+}
+
+// Selects `dest` for the next boot by writing otadata directly (two OTA slots), as CrossPoint's OtaBootSwitch.
+bool writeOtadataFor(const esp_partition_t* dest) {
+  struct __attribute__((packed)) SelectEntry {
+    uint32_t ota_seq;
+    uint8_t seq_label[20];
+    uint32_t ota_state;
+    uint32_t crc;
+  };
+  static_assert(sizeof(SelectEntry) == 32, "otadata entry is 32 bytes");
+  auto seqCrc = [](uint32_t seq) {
+    return esp_rom_crc32_le(UINT32_MAX, reinterpret_cast<const uint8_t*>(&seq), sizeof(seq));
+  };
+
+  const esp_partition_t* otadata =
+      esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, nullptr);
+  if (!dest || !otadata || otadata->size < 2 * SPI_FLASH_SEC_SIZE) return false;
+  const uint32_t destIdx = dest->subtype - ESP_PARTITION_SUBTYPE_APP_OTA_0;
+  if (destIdx > 15) return false;
+
+  SelectEntry slots[2] = {};
+  if (esp_partition_read(otadata, 0, &slots[0], sizeof(SelectEntry)) != ESP_OK ||
+      esp_partition_read(otadata, SPI_FLASH_SEC_SIZE, &slots[1], sizeof(SelectEntry)) != ESP_OK) {
+    return false;
+  }
+  int activeIdx = -1;
+  uint32_t activeSeq = 0;
+  for (int i = 0; i < 2; i++) {
+    if (slots[i].ota_seq == 0xFFFFFFFFu || slots[i].crc != seqCrc(slots[i].ota_seq)) continue;
+    if (slots[i].ota_state == ESP_OTA_IMG_INVALID || slots[i].ota_state == ESP_OTA_IMG_ABORTED) continue;
+    if (activeIdx < 0 || slots[i].ota_seq > activeSeq) {
+      activeIdx = i;
+      activeSeq = slots[i].ota_seq;
+    }
+  }
+
+  // The bootloader boots slot (seq - 1) % 2.
+  uint32_t newSeq = activeSeq + 1;
+  while (((newSeq - 1u) % 2u) != (destIdx % 2u)) newSeq++;
+  SelectEntry next = {};
+  next.ota_seq = newSeq;
+  memset(next.seq_label, 0xFF, sizeof(next.seq_label));
+  next.ota_state = ESP_OTA_IMG_NEW;
+  next.crc = seqCrc(newSeq);
+
+  const size_t off = (activeIdx == 0 ? 1 : 0) * SPI_FLASH_SEC_SIZE;
+  return esp_partition_erase_range(otadata, off, SPI_FLASH_SEC_SIZE) == ESP_OK &&
+         esp_partition_write(otadata, off, &next, sizeof(next)) == ESP_OK;
+}
+
 void refresh() {
   g_hasReader = msswitch::readMarker(msswitch::otherSlot(), g_marker) &&
                 strcmp(g_marker.id, msswitch::kMicroSlateId) != 0;
+  if (!g_hasReader && kNamedSlots) g_hasReader = readNamedApp(g_marker);
   Preferences p;
   if (p.begin("reader", true)) {
     snprintf(g_wanted, sizeof(g_wanted), "%s", p.getString("id", "").c_str());
@@ -572,6 +670,9 @@ void openInstalled() {
   DBG_PRINTF("[READER] opening %s\n", g_marker.name);
   Serial.flush();
   msswitch::openSlot(msswitch::otherSlot());
+  // The boot switch refused the image (its checks differ from the bootloader's): select it in otadata instead.
+  if (kNamedSlots && writeOtadataFor(msswitch::otherSlot())) esp_restart();
+  DBG_PRINTLN("[READER] could not select the other app");
 }
 
 void settingValue(char* out, size_t n) {
@@ -595,6 +696,7 @@ void open() {
 }
 
 void boot() {
+  if (kNamedSlots) registerSlotName();
   refresh();
   bool resume = false;
   Preferences p;
