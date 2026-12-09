@@ -188,13 +188,21 @@ cd microslate-firmware
 pio run -e sticky_release        # firmware: .pio/build/sticky_release/firmware.bin
 ```
 
+Use PlatformIO Core 6.1.19: with Core 6.2.0 this platform fails to link
+(`No module named 'SCons.Tool.FortranCommon'`). Install it in its own Python environment:
+
+```bash
+python3 -m venv ~/pio-6.1.19 && ~/pio-6.1.19/bin/pip install platformio==6.1.19
+~/pio-6.1.19/bin/pio run -e xteink_x4 -j2      # the first build of an env rebuilds the Arduino core (about 25 min)
+```
+
 | Environment | Device |
 |---|---|
 | `sticky_release` / `sticky` | Seeed reTerminal Sticky (`sticky` keeps debug output on serial) |
 | `e1001_release` / `e1001` | Seeed reTerminal E1001 (`e1001` keeps debug output on serial) |
 | `xteink_x4pro` | Xteink X4 Pro (experimental) |
 | `xteink_x4c` | Xteink X4 Classic (experimental) |
-| `xteink_x4` | Xteink X4 (builds; v3 is not yet tested on it) |
+| `xteink_x4` / `xteink_x4_debug` | Xteink X4 (`xteink_x4_debug` keeps debug output and a heap line on USB serial) |
 | `sticky_bledump` | Test devices only: prints raw Bluetooth reports, which include everything typed. Never for daily use. |
 
 Google Drive needs a device client ID and secret in `src/sync/secrets.local.h` (git-ignored; see
