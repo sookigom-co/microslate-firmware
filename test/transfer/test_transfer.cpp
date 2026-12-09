@@ -64,7 +64,7 @@ static void testParse() {
   CHECK(parse("/k7m2/n/notes.txt", code).route == Route::Unknown);
   CHECK(parse("/k7m2/n/99999", code).route == Route::Unknown);
   CHECK(parse("/k7m2/list/", code).route == Route::Unknown);
-  CHECK(parse("/k7m2/../microslate/wifi.json", code).route == Route::Unknown);
+  CHECK(parse("/k7m2/../.config/microslate/wifi.json", code).route == Route::Unknown);
 }
 
 static void testNames() {

@@ -1,4 +1,5 @@
 #include "readers.h"
+#include "../sd_paths.h"
 
 #include "net.h"
 #include "update_rules.h"
@@ -68,7 +69,7 @@ constexpr uint32_t kHeadBytes = 4096;   // the first flash sector: written last
 // newer release; when Wi-Fi or GitHub cannot be reached the copy is used as it is. Remove asks whether to keep it.
 // The card is only used from the main loop (on the Sticky it shares its bus with the screen, and sync uses it there):
 // the download task writes flash only, and the copies to and from the card run a piece per loop pass.
-constexpr const char* kSaveDir = "/microslate/readers";
+constexpr const char* kSaveDir = MS_CONFIG_DIR "/readers";
 constexpr size_t kCopyChunk = 32768;     // per loop pass: card <-> flash
 constexpr uint32_t kEraseChunk = 65536;  // per loop pass: clearing the slot before a copy from the card
 

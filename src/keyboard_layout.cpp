@@ -1,4 +1,5 @@
 #include "keyboard_layout.h"
+#include "sd_paths.h"
 
 #include <Arduino.h>
 #include <Keymap.h>
@@ -14,14 +15,14 @@ bool uiFontHasGlyph(uint32_t cp);   // ui_renderer.cpp: the editor font can show
 
 namespace {
 
-constexpr char kDir[] = "/microslate/layouts";
+constexpr char kDir[] = MS_CONFIG_DIR "/layouts";
 // The user's own key changes, one file per layout, in a folder so the layout scan skips
 // them. The layout files themselves are never edited on the device.
-constexpr char kChangesDir[] = "/microslate/layouts/changes";
+constexpr char kChangesDir[] = MS_CONFIG_DIR "/layouts/changes";
 constexpr char kUsChanges[] = "built-in-us.txt";   // changes made while on the built-in US layout
 constexpr char kChangesHeader[] =
     "# Keys changed on the MicroSlate, on top of the layout of the same name. One key per line.\n";
-constexpr char kProblemsPath[] = "/microslate/layout-problems.txt";
+constexpr char kProblemsPath[] = MS_CONFIG_DIR "/layout-problems.txt";
 constexpr int kMaxFiles = 24;
 constexpr size_t kMaxFileBytes = 16 * 1024;
 
@@ -152,7 +153,7 @@ int findFile(const char* name) {
 // it selected, and backups in layouts/originals/. Its key lines become the changes of the
 // built-in US layout and the file goes. Returns true when it was moved.
 bool migrateOwnLayout() {
-  static const char kOwn[] = "/microslate/layouts/my-layout.txt";
+  static const char kOwn[] = MS_CONFIG_DIR "/layouts/my-layout.txt";
   static const char kMark[] = "# My keyboard layout. Starts as US QWERTY";
   size_t len = 0;
   char* text = readWhole(kOwn, &len);
@@ -184,8 +185,8 @@ bool migrateOwnLayout() {
   free(text);
   if (!ok) return false;
   SdMan.remove(kOwn);
-  SdMan.remove("/microslate/layouts/originals/my-layout.txt");
-  SdMan.rmdir("/microslate/layouts/originals");   // only goes when empty
+  SdMan.remove(MS_CONFIG_DIR "/layouts/originals/my-layout.txt");
+  SdMan.rmdir(MS_CONFIG_DIR "/layouts/originals");   // only goes when empty
   DBG_PRINTF("[Layout] my-layout.txt moved into changes/%s\n", kUsChanges);
   return true;
 }

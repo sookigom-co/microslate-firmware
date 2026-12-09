@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-// Keyboard layouts (lib/Keymap): US QWERTY is built in; every *.txt in /microslate/layouts/
+// Keyboard layouts (lib/Keymap): US QWERTY is built in; every *.txt in /.config/microslate/layouts/
 // on the SD card is another layout. Index 0 is US, then the files in name order.
 // Loading reads the SD card, so these run on the main task only.
 
@@ -32,7 +32,7 @@ char keyboardLayoutShortcutLetter(uint8_t hid);
 
 // --- Layout editor ---
 // Changes are kept apart from the layout files, one small file per layout in
-// /microslate/layouts/changes/ (the layout file itself is never edited here).
+// /.config/microslate/layouts/changes/ (the layout file itself is never edited here).
 // What a key gives on a layer (0 normal, 1 Shift, 2 AltGr, 3 Shift+AltGr), nullptr if
 // nothing; *dead set for an accent key. Includes the user's changes.
 const char* keyboardLayoutSlot(uint8_t hid, int layer, bool* dead);

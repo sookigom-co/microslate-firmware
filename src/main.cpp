@@ -320,7 +320,7 @@ void setup() {
     applyOrientation();
     DBG_PRINTLN("UI prefs restored from SD backup");
   }
-  keyboardLayoutsInit(uiprefs::layoutFile(), uiprefs::legacyLayout());   // reads /microslate/layouts on the SD card
+  keyboardLayoutsInit(uiprefs::layoutFile(), uiprefs::legacyLayout());   // reads /.config/microslate/layouts on the SD card
 
   bleSetup();
 #ifndef RELEASE_BUILD

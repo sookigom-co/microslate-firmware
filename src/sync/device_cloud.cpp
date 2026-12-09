@@ -1,4 +1,5 @@
 #include "device_cloud.h"
+#include "../sd_paths.h"
 #include "../sd_safe.h"
 #include "sync_json.h"
 
@@ -107,9 +108,9 @@ DeviceStorage::DeviceStorage(const char* providerId) {
   msync::jsonSetAllocator(jsonPsramAlloc, heap_caps_free);
 #endif
   if (std::string(providerId) == "onedrive") {
-    stateDir_ = "/microslate/sync";
+    stateDir_ = MS_CONFIG_DIR "/sync";
   } else {
-    stateDir_ = std::string("/microslate/sync/") + providerId;
+    stateDir_ = std::string(MS_CONFIG_DIR "/sync/") + providerId;
   }
   statePath_ = stateDir_ + "/state.json";
 }

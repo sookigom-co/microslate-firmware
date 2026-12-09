@@ -1,4 +1,5 @@
 #include "file_manager.h"
+#include "sd_paths.h"
 #include "sd_safe.h"
 #include "note_format.h"
 #include "note_ext.h"
@@ -276,7 +277,7 @@ bool deriveUniqueFilename(const char* title, const char* ext, char* out, int max
 static bool sdMounted = false;
 static bool sdGone = false;
 
-static const char* kProbePath = "/microslate/.probe";   // 512 bytes, only ever read back
+static const char* kProbePath = MS_CONFIG_DIR "/.probe";   // 512 bytes, only ever read back
 
 // SdFat answers exists() and small reads from its one-sector cache, so they cannot tell that the card was pulled. A
 // whole-sector read of a file that is not in the cache goes to the card itself.
@@ -291,7 +292,7 @@ static bool sdSectorRead() {
 
 static void sdEnsureProbeFile() {
   if (SdMan.exists(kProbePath)) return;
-  SdMan.mkdir("/microslate");
+  SdMan.mkdir(MS_CONFIG_DIR);
   uint8_t block[512];
   memset(block, 'x', sizeof(block));
   auto f = SdMan.open(kProbePath, O_WRONLY | O_CREAT | O_TRUNC);

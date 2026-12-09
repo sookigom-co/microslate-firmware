@@ -30,8 +30,8 @@ class DeviceTokens : public TokenStore {
   std::string key_;
 };
 
-// /notes on the SD card. Each provider has its own sync record: OneDrive keeps /microslate/sync/state.json,
-// the others use /microslate/sync/<id>/state.json, so switching provider can never look like a mass delete.
+// /notes on the SD card. Each provider has its own sync record: OneDrive keeps /.config/microslate/sync/state.json,
+// the others use /.config/microslate/sync/<id>/state.json, so switching provider can never look like a mass delete.
 class DeviceStorage : public SyncStorage {
  public:
   explicit DeviceStorage(const char* providerId = "onedrive");

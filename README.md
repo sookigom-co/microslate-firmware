@@ -168,10 +168,10 @@ The readers come from MicroSlate's forks, changed only for dual boot:
 | Path | What it holds |
 |---|---|
 | `/notes/` | Your notes, `.txt` or `.md`. Text files copied here from a computer appear on the device. |
-| `/microslate/layouts/` | Keyboard layout files |
-| `/microslate/dictionary.txt` | Your spellcheck words, one per line |
-| `/microslate/readers/` | The e-reader's saved copy (dual boot) |
-| `/microslate/` | Settings backups (Wi-Fi network names only; passwords stay on the device) |
+| `/.config/microslate/layouts/` | Keyboard layout files |
+| `/.config/microslate/dictionary.txt` | Your spellcheck words, one per line |
+| `/.config/microslate/readers/` | The e-reader's saved copy (dual boot) |
+| `/.config/microslate/` | Settings backups (Wi-Fi network names only; passwords stay on the device) |
 
 Take the SD card out only when the device is off, or on a menu with no save or sync running. If the card is pulled
 while you write, the note stays in memory and is saved when the card is back.

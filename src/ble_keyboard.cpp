@@ -1,4 +1,5 @@
 #include "ble_keyboard.h"
+#include "sd_paths.h"
 #include "ble_dump.h"
 #include "input_handler.h"
 #include "sd_backup.h"
@@ -1107,7 +1108,7 @@ static int findPairedSlot(const std::string& addr) {
 
 // --- SD card backup for BLE pairing ---
 
-static constexpr char BLE_BACKUP_PATH[] = "/microslate/ble_kb.json";
+static constexpr char BLE_BACKUP_PATH[] = MS_CONFIG_DIR "/ble_kb.json";
 
 // Set from the ble_conn task when a new keyboard is stored; consumed by bleLoop()
 // on the main task, which owns all SPI (display + SD) access.
@@ -1131,7 +1132,7 @@ static void writeBleBackup() {
         strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
     }
     strncat(buf, "}", sizeof(buf) - strlen(buf) - 1);
-    if (!SdMan.exists("/microslate")) SdMan.mkdir("/microslate");
+    if (!SdMan.exists(MS_CONFIG_DIR)) SdMan.mkdir(MS_CONFIG_DIR);
     sdWriteFile(BLE_BACKUP_PATH, buf);
 }
 

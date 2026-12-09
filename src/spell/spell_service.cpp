@@ -1,4 +1,5 @@
 #include "spell_service.h"
+#include "../sd_paths.h"
 
 #include <Arduino.h>
 #include <SDCardManager.h>
@@ -50,7 +51,7 @@ static spell::Region region() { return spellLang == 2 ? spell::Region::UK : spel
 
 // ---- The writer's own words -------------------------------------------------------------------------------------
 
-constexpr char kPersonalPath[] = "/microslate/dictionary.txt";
+constexpr char kPersonalPath[] = MS_CONFIG_DIR "/dictionary.txt";
 constexpr size_t kPersonalMaxBytes = 256 * 1024;
 
 static std::vector<std::string> g_own;   // sorted, compared without regard to ASCII case
@@ -139,7 +140,7 @@ bool addWord(const char* word, size_t len) {
     std::string w(word, len);
     g_own.insert(std::upper_bound(g_own.begin(), g_own.end(), w, ownLess), w);
   }
-  SdMan.mkdir("/microslate");
+  SdMan.mkdir(MS_CONFIG_DIR);
   auto f = SdMan.open(kPersonalPath, O_WRONLY | O_CREAT | O_AT_END);
   if (!f.isOpen()) {
     DBG_PRINTLN("[SPELL] could not open the dictionary file to add a word");

@@ -1882,7 +1882,7 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
   renderer.beginRefresh(HalDisplay::FAST_REFRESH);
 }
 
-// Settings > Editor > My words: the words added with "Add to dictionary" (/microslate/dictionary.txt), each one
+// Settings > Editor > My words: the words added with "Add to dictionary" (/.config/microslate/dictionary.txt), each one
 // removable. The file can also be edited on a computer.
 void drawMyWords(GfxRenderer& renderer, HalGPIO& gpio) {
   renderer.clearScreen();

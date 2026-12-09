@@ -3,7 +3,7 @@
 
 namespace msync {
 
-// Per-note record of the last successful sync, kept at /microslate/sync/state.json on the SD card.
+// Per-note record of the last successful sync, kept at /.config/microslate/sync/state.json on the SD card.
 // Never holds tokens. If it is lost or corrupt the engine treats the next run as a first sync: nothing is deleted.
 class SyncState {
  public:

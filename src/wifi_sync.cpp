@@ -1,4 +1,5 @@
 #include "diag/mem_diag.h"
+#include "sd_paths.h"
 #include "wifi_sync.h"
 #include "config.h"
 #include "file_manager.h"
@@ -64,7 +65,7 @@ static void enterSyncingState();
 // join of each asks for it (getSavedPassword says there is none until then).
 // =========================================================================
 
-static constexpr char WIFI_BACKUP_PATH[] = "/microslate/wifi.json";
+static constexpr char WIFI_BACKUP_PATH[] = MS_CONFIG_DIR "/wifi.json";
 
 static void writeWifiBackup() {
     static char buf[512];
@@ -80,7 +81,7 @@ static void writeWifiBackup() {
         jsonAppendStr(buf, sizeof(buf), ssid.c_str());  strncat(buf, "\"", sizeof(buf) - strlen(buf) - 1);
     }
     strncat(buf, "}", sizeof(buf) - strlen(buf) - 1);
-    if (!SdMan.exists("/microslate")) SdMan.mkdir("/microslate");
+    if (!SdMan.exists(MS_CONFIG_DIR)) SdMan.mkdir(MS_CONFIG_DIR);
     sdWriteFile(WIFI_BACKUP_PATH, buf);
 }
 

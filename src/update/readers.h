@@ -5,7 +5,7 @@
 // appears in the main menu under its own name, and its home screen has a "MicroSlate" entry back
 // (src/microslate_switch.h, shared with the readers). A MicroSlate update writes over the reader; the new version
 // brings the same reader back after the restart.
-// Every downloaded reader is also saved on the SD card (/microslate/readers). Installing it again (a swap back,
+// Every downloaded reader is also saved on the SD card (/.config/microslate/readers). Installing it again (a swap back,
 // Reinstall, or after a MicroSlate update) uses that copy unless GitHub has a newer release, and without Wi-Fi.
 // The reader's first sector is written last, so an interrupted download never leaves a reader that looks installed.
 

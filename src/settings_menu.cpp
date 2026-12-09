@@ -77,7 +77,7 @@ void autocorrectValue(char* out, size_t n) { snprintf(out, n, "%s", autocorrectO
 void autocorrectStep(int) { autocorrectOn = !autocorrectOn; }
 
 void layoutValue(char* out, size_t n) {
-  // A file with mistakes says so; the details are in /microslate/layout-problems.txt.
+  // A file with mistakes says so; the details are in /.config/microslate/layout-problems.txt.
   if (keyboardLayoutProblems() > 0) snprintf(out, n, "%s (see problems)", keyboardLayoutShortName());
   else snprintf(out, n, "%s", keyboardLayoutName());
 }

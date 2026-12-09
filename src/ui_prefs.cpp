@@ -1,4 +1,5 @@
 #include "ui_prefs.h"
+#include "sd_paths.h"
 
 #include <Preferences.h>
 #include <SDCardManager.h>
@@ -22,7 +23,7 @@ extern bool newNotesMd;
 namespace uiprefs {
 namespace {
 
-constexpr const char* kSdCopy = "/microslate/ui_prefs.json";
+constexpr const char* kSdCopy = MS_CONFIG_DIR "/ui_prefs.json";
 
 // One setting that fits in a byte. NVS keeps a bool as a byte too (Preferences::putBool is putUChar), so every
 // entry is read and written as a byte and the keys keep their names and types from older firmware.
@@ -75,7 +76,7 @@ void writeSdCopy() {
   strncat(buf, "\"layoutFile\":\"", sizeof(buf) - strlen(buf) - 1);
   jsonAppendStr(buf, sizeof(buf), keyboardLayoutFile());
   strncat(buf, "\"}", sizeof(buf) - strlen(buf) - 1);
-  if (!SdMan.exists("/microslate")) SdMan.mkdir("/microslate");
+  if (!SdMan.exists(MS_CONFIG_DIR)) SdMan.mkdir(MS_CONFIG_DIR);
   sdWriteFile(kSdCopy, buf);
 }
 
@@ -84,7 +85,7 @@ void writeSdCopy() {
 void load() {
   g_nvs.begin("ui_prefs", false);
   for (const Pref& p : kPrefs) p.set(g_nvs.getUChar(p.nvsKey, p.def));
-  // Keyboard layout: a file name in /microslate/layouts ("" = built-in US). "layout" is the index of the old
+  // Keyboard layout: a file name in /.config/microslate/layouts ("" = built-in US). "layout" is the index of the old
   // compiled-in tables (1 RU, 2 DE), read once to pick ru.txt / de.txt.
   strncpy(g_layoutFile, g_nvs.getString("layoutFile", "").c_str(), sizeof(g_layoutFile) - 1);
   g_legacyLayout = g_nvs.isKey("layoutFile") ? 0 : g_nvs.getUChar("layout", 0);

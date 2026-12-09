@@ -1,6 +1,6 @@
 #pragma once
 // Spellcheck on the device: the built-in English list (embedded in the firmware on the S3 boards, MS_SPELLCHECK),
-// the writer's own words (/microslate/dictionary.txt on the card) and the language setting. The lookup itself is
+// the writer's own words (/.config/microslate/dictionary.txt on the card) and the language setting. The lookup itself is
 // spell_dict.h. Work order 1.8.
 
 #include <cstddef>
@@ -31,7 +31,7 @@ bool misspelledAt(const char* text, size_t len, size_t pos, size_t* start, size_
 int suggest(const char* word, size_t len, char (*out)[spell::kMaxWord], int max);
 
 // Adds the word to the writer's own words: from now on it passes, and it is added as a line to
-// /microslate/dictionary.txt (one word per line; the writer can edit the file on a computer). False when the card
+// /.config/microslate/dictionary.txt (one word per line; the writer can edit the file on a computer). False when the card
 // could not be written (the word still passes until the device restarts).
 bool addWord(const char* word, size_t len);
 
