@@ -148,7 +148,7 @@ static bool nvs_loadHandles(int idx);
 static void nvs_saveHandles(int idx);
 static void nvs_setNeedsRepair(int idx, bool on);
 
-// The screen lists 32 devices at most; a crowded room otherwise filled the heap during a search (X4, 2026-12-09).
+// The screen lists 32 devices at most; the list keeps no more, so a crowded room cannot grow it.
 static constexpr size_t kMaxDiscovered = 32;
 static int bleDeviceRank(const BleDeviceInfo& d);
 
@@ -1389,7 +1389,7 @@ void startDeviceScan(bool keepList) {
 
   NimBLEScan* scan = NimBLEDevice::getScan();
   scan->setScanCallbacks(&scanCallbacks, true);
-  // Undo the background scan's settings: every device, active, results kept.
+  // Undo the background scan's settings: every device, active scan.
   scan->setFilterPolicy(BLE_HCI_SCAN_FILT_NO_WL);
   scan->setInterval(1349);
   scan->setWindow(449);

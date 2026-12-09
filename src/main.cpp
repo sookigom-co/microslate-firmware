@@ -577,6 +577,12 @@ static void processPhysicalButtons() {
     backHeld = false;
   }
 
+  // Button-only notes list: a short Confirm opens, holding it on a note starts selecting notes to delete.
+  const bool confirmOnRelease = kClassicUi && currentState == UIState::FILE_BROWSER;
+  static unsigned long confirmDownMs = 0;
+  static bool pressedHere = false;   // a press that started on another screen does nothing here
+  if (!confirmOnRelease) pressedHere = false;
+
   // Map physical buttons to HID key codes based on current UI state
   switch (currentState) {
     // List screens (all with the shared bottom bar): Up/Down scroll; Left/Right scroll too
@@ -595,11 +601,7 @@ static void processPhysicalButtons() {
       if (btnUp && !btnUpLast) tapKey(HID_KEY_UP);
       if (btnDown && !btnDownLast) tapKey(HID_KEY_DOWN);
       const bool sideways = uiBarFocus >= 0 || (kClassicUi && currentState == UIState::SETTINGS);
-      // Button-only notes list: a short Confirm opens, holding it on a note starts selecting notes to delete.
-      const bool confirmOnRelease = kClassicUi && currentState == UIState::FILE_BROWSER;
       if (confirmOnRelease) {
-        static unsigned long confirmDownMs = 0;
-        static bool pressedHere = false;   // a press that started on another screen does nothing here
         if (btnConfirm && !btnConfirmLast) {
           confirmDownMs = millis();
           pressedHere = true;
@@ -749,7 +751,7 @@ void loop() {
       screenDirty = true;
     }
     if (lastState != UIState::BLUETOOTH_SETTINGS) {
-      firstPair = getPairedKeyboardCount() == 0;
+      firstPair = getPairedKeyboardCount() == 0 && !bleUnavailable();   // no Bluetooth: no search to keep going
       autoTried.clear();
     }
     if (firstPair && isKeyboardConnected()) {
