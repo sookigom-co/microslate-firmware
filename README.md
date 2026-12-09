@@ -172,6 +172,13 @@ The readers come from MicroSlate's forks, changed only for dual boot:
 | `/.config/microslate/dictionary.txt` | Your spellcheck words, one per line |
 | `/.config/microslate/readers/` | The e-reader's saved copy (dual boot) |
 | `/.config/microslate/` | Settings backups (Wi-Fi network names only; passwords stay on the device) |
+| `/.config/bluetooth.json` | Paired keyboards (address, name, address type), shared with CrossPoint in a dual boot |
+
+`bluetooth.json` is also CrossPoint's list of paired devices. At start, a list the other app changed replaces the
+device's own list, a missing file is created from the device's list, and a file that cannot be read changes nothing.
+Pairing or forgetting a keyboard rewrites the file; a failed write is tried again every 5 seconds. The pairing keys are
+not in the file: both apps keep them in the same place on the device. The two apps share at most 4 devices; pairing a
+fifth replaces one whose key is already gone, otherwise the oldest, which may be a CrossPoint remote.
 
 Take the SD card out only when the device is off, or on a menu with no save or sync running. If the card is pulled
 while you write, the note stays in memory and is saved when the card is back.
@@ -221,6 +228,8 @@ src/
   input_handler.*     keyboard input for every screen; touch_input.* and touch_targets.* touch
   ui_renderer.*       drawing every screen
   ble_keyboard.*      Bluetooth LE keyboard host (NimBLE): scan, pairing, reconnect, HID reports
+  bluetooth_device_*  the paired list shared with CrossPoint (/.config/bluetooth.json)
+  small_json.*        JSON for the shared /.config files; shared_json_file.* their SD read and write
   keyboard_layout.*   layout files and the layout editor
   wifi_sync.*         Wi-Fi networks and the Sync screen
   sync/               cloud sync: engine, OneDrive, Dropbox, Google Drive, device storage
