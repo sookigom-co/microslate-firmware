@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <esp_heap_caps.h>
 #include <esp_random.h>
+#include <nvs.h>
 
 static_assert(MAX_PAIRED_KEYBOARDS == bluetooth_device_list::MAX_DEVICES,
               "the NVS slots and the shared list hold the same number of keyboards");
@@ -764,6 +765,117 @@ static bool setupHidConnection() {
   return true;
 }
 
+// --- Bond keys in flash ---
+
+enum class KeySave { Saved, Rewritten, Failed, None };
+
+// True when flash holds this record: same peer, LTK and write count (every write raises bond_count).
+static bool bondInFlash(const char* prefix, const ble_store_value_sec& rec) {
+  nvs_handle_t store;
+  if (nvs_open("nimble_bond", NVS_READONLY, &store) != ESP_OK) return false;
+  bool found = false;
+  for (int i = 1; i <= CONFIG_BT_NIMBLE_MAX_BONDS && !found; i++) {
+    char key[16];
+    snprintf(key, sizeof(key), "%s_%d", prefix, i);
+    ble_store_value_sec v;
+    size_t len = sizeof(v);
+    found = nvs_get_blob(store, key, &v, &len) == ESP_OK && len == sizeof(v) &&
+            v.peer_addr.type == rec.peer_addr.type &&
+            memcmp(v.peer_addr.val, rec.peer_addr.val, sizeof(v.peer_addr.val)) == 0 &&
+            v.bond_count == rec.bond_count && v.ltk_present == rec.ltk_present &&
+            memcmp(v.ltk, rec.ltk, sizeof(v.ltk)) == 0;
+  }
+  nvs_close(store);
+  return found;
+}
+
+// The store's key for a peer: identity address types 2/3 (resolved RPA) are stored as 0/1.
+static ble_store_key_sec storeKey(const NimBLEAddress& peer) {
+  ble_store_key_sec key = {};
+  key.peer_addr = *peer.getBase();
+  key.peer_addr.type &= 1;
+  return key;
+}
+
+struct OtherRecords {
+  const ble_addr_t* peer;
+  const char* prefix;
+  bool allInFlash;
+};
+
+// True when every other peer's record is in flash: NimBLE's flash delete then can only take this peer's old one.
+static bool otherRecordsInFlash(int objType, const char* prefix, const ble_addr_t& peer) {
+  OtherRecords check{&peer, prefix, true};
+  const int rc = ble_store_iterate(
+      objType,
+      [](int, ble_store_value* v, void* arg) -> int {
+        auto* c = static_cast<OtherRecords*>(arg);
+        if (v->sec.peer_addr.type == c->peer->type &&
+            memcmp(v->sec.peer_addr.val, c->peer->val, sizeof(c->peer->val)) == 0) {
+          return 0;
+        }
+        if (bondInFlash(c->prefix, v->sec)) return 0;
+        c->allInFlash = false;
+        return 1;
+      },
+      &check);
+  return rc == 0 && check.allInFlash;
+}
+
+// NimBLE updates a known peer's keys in RAM only (ble_store_nvs.c); delete and write again puts them in flash.
+static KeySave saveBondKeys(const NimBLEAddress& peer) {
+  if (peer.isNull()) return KeySave::None;   // a zero address matches any record
+  const ble_store_key_sec key = storeKey(peer);
+  ble_store_value_sec ours = {}, theirs = {};
+  if (ble_store_read_peer_sec(&key, &theirs) != 0) return KeySave::None;
+  const bool haveOurs = ble_store_read_our_sec(&key, &ours) == 0;
+  const bool oursSaved = !haveOurs || bondInFlash("our_sec", ours);
+  const bool theirsSaved = bondInFlash("peer_sec", theirs);
+  if (oursSaved && theirsSaved) return KeySave::Saved;
+  if ((!oursSaved && !otherRecordsInFlash(BLE_STORE_OBJ_TYPE_OUR_SEC, "our_sec", key.peer_addr)) ||
+      (!theirsSaved && !otherRecordsInFlash(BLE_STORE_OBJ_TYPE_PEER_SEC, "peer_sec", key.peer_addr))) {
+    return KeySave::Failed;
+  }
+  if (!oursSaved) {
+    ble_store_delete_our_sec(&key);
+    ble_store_write_our_sec(&ours);
+  }
+  if (!theirsSaved) {
+    ble_store_delete_peer_sec(&key);
+    ble_store_write_peer_sec(&theirs);
+  }
+  const bool ok = ble_store_read_peer_sec(&key, &theirs) == 0 && bondInFlash("peer_sec", theirs) &&
+                  (!haveOurs || (ble_store_read_our_sec(&key, &ours) == 0 && bondInFlash("our_sec", ours)));
+  return ok ? KeySave::Rewritten : KeySave::Failed;
+}
+
+#ifndef RELEASE_BUILD
+// Debug build: the stored record of a peer; false without a long-term key.
+static bool readPeerKey(const NimBLEAddress& peer, ble_store_value_sec& out) {
+  out = {};
+  if (peer.isNull()) return false;
+  const ble_store_key_sec key = storeKey(peer);
+  return ble_store_read_peer_sec(&key, &out) == 0 && out.ltk_present;
+}
+
+// Debug build: whether this connection reused the stored key, made a new one, or left it unsaved.
+static void logKeyVerdict(KeySave saved, bool hadKey, const ble_store_value_sec& before, const NimBLEConnInfo& ci,
+                          bool samePeer) {
+  ble_store_value_sec now;
+  const bool haveNow = readPeerKey(ci.getIdAddress(), now);
+  const bool unchanged = haveNow && hadKey && samePeer && now.bond_count == before.bond_count &&
+                         memcmp(now.ltk, before.ltk, sizeof(now.ltk)) == 0;
+  const char* verdict = saved == KeySave::None || saved == KeySave::Failed ? "unsaved"
+                        : saved == KeySave::Rewritten                      ? "replaced"
+                        : !hadKey || !samePeer                             ? "new"
+                        : unchanged                                        ? "reused"
+                                                                           : "replaced";
+  DBG_PRINTF("[BLE] BT-KEY %s (had=%d bonded=%d auth=%d sc=%d count=%u>%u)\n", verdict, (int)hadKey,
+             (int)ci.isBonded(), (int)ci.isAuthenticated(), (int)now.sc, (unsigned)before.bond_count,
+             (unsigned)now.bond_count);
+}
+#endif
+
 // --- FreeRTOS task: runs connect + security + HID setup off the main loop ---
 
 static void connectTaskExit(bool failed) {
@@ -830,10 +942,13 @@ static void runConnect() {
   activeConnHandle = pClient->getConnHandle();
 
   DBG_PRINTLN("[BLE-Task] Connected, attempting security...");
+#ifndef RELEASE_BUILD
+  const NimBLEAddress idBefore = pClient->getConnInfo().getIdAddress();
+  ble_store_value_sec keyBefore;
+  const bool hadKey = readPeerKey(idBefore, keyBefore);
+#endif
 
-  // Step 2: Encrypt with the stored bond, or pair (a code on screen). Blocks until the
-  // encryption result or a disconnect. NimBLE itself deletes the bond and pairs again
-  // once when the keyboard says it no longer has the key.
+  // Step 2: Encrypt with the stored bond, or pair (a code on screen); a keyboard that lost the key pairs again.
   bool secured = pClient->secureConnection();
   int secErr = secured ? 0 : pClient->getLastError();
   for (int i = 0; i < 10 && secured && !authSuccess; i++) vTaskDelay(pdMS_TO_TICKS(100));
@@ -859,6 +974,14 @@ static void runConnect() {
   encryptedAtMs = millis();
 #endif
   DBG_PRINTLN("[BLE-Task] Security succeeded");
+  {
+    const NimBLEConnInfo ci = pClient->getConnInfo();
+    const KeySave saved = saveBondKeys(ci.getIdAddress());
+    if (saved == KeySave::Failed) DBG_PRINTLN("[BLE-Task] New keys not saved in flash");
+#ifndef RELEASE_BUILD
+    logKeyVerdict(saved, hadKey, keyBefore, ci, ci.getIdAddress() == idBefore);
+#endif
+  }
   noteConnectSuccess(keyboardAddress);
   if (slot >= 0) nvs_setNeedsRepair(slot, false);
 
