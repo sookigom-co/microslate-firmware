@@ -449,6 +449,8 @@ static void tapKey(uint8_t k) {
   enqueueKeyEvent(k, 0, false);
 }
 
+static constexpr unsigned long kConfirmHoldMs = 800;
+
 static void processPhysicalButtons() {
   static bool btnUpLast = false;
   static bool btnDownLast = false;
@@ -593,10 +595,26 @@ static void processPhysicalButtons() {
       if (btnUp && !btnUpLast) tapKey(HID_KEY_UP);
       if (btnDown && !btnDownLast) tapKey(HID_KEY_DOWN);
       const bool sideways = uiBarFocus >= 0 || (kClassicUi && currentState == UIState::SETTINGS);
+      // Button-only notes list: a short Confirm opens, holding it on a note starts selecting notes to delete.
+      const bool confirmOnRelease = kClassicUi && currentState == UIState::FILE_BROWSER;
+      if (confirmOnRelease) {
+        static unsigned long confirmDownMs = 0;
+        static bool pressedHere = false;   // a press that started on another screen does nothing here
+        if (btnConfirm && !btnConfirmLast) {
+          confirmDownMs = millis();
+          pressedHere = true;
+        }
+        if (btnConfirm && pressedHere && millis() - confirmDownMs >= kConfirmHoldMs) {
+          tapKey(HID_KEY_ROW_HOLD);
+          pressedHere = false;
+        }
+        if (!btnConfirm && btnConfirmLast && pressedHere) tapKey(HID_KEY_ENTER);
+        if (!btnConfirm) pressedHere = false;
+      }
       // Button-only layout: Left is the previous row and Right the next, as read on the screen.
       if (btnRight && !btnRightLast) tapKey(sideways ? HID_KEY_RIGHT : kClassicUi ? HID_KEY_DOWN : HID_KEY_UP);
       if (btnLeft && !btnLeftLast) tapKey(sideways ? HID_KEY_LEFT : kClassicUi ? HID_KEY_UP : HID_KEY_DOWN);
-      if (btnConfirm && !btnConfirmLast) tapKey(HID_KEY_ENTER);
+      if (!confirmOnRelease && btnConfirm && !btnConfirmLast) tapKey(HID_KEY_ENTER);
       if (btnBack && !btnBackLast) tapKey(HID_KEY_ESCAPE);
       break;
     }
@@ -637,6 +655,8 @@ static void processPhysicalButtons() {
 
     case UIState::RENAME_FILE:
     case UIState::NEW_FILE:
+      if (kClassicUi && btnUp && !btnUpLast) tapKey(HID_KEY_UP);   // Up/Down: .txt or .md
+      if (kClassicUi && btnDown && !btnDownLast) tapKey(HID_KEY_DOWN);
       if (btnConfirm && !btnConfirmLast) tapKey(HID_KEY_ENTER);
       if (btnBack && !btnBackLast) tapKey(HID_KEY_ESCAPE);
       break;

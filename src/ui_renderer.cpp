@@ -748,9 +748,9 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
     // keyboard, Up+Down together is Back.
     char hint[96];
     if (deleteSelectMode)
-      snprintf(hint, sizeof(hint), "Enter tick   Delete: delete ticked (%d)   Ctrl+A all   Esc cancel", marked);
+      snprintf(hint, sizeof(hint), "Enter tick   Back: delete ticked (%d)   Ctrl+A all", marked);
     else if (onFile)
-      snprintf(hint, sizeof(hint), "Enter open   Space select   Delete   Ctrl+N rename   Ctrl+T transfer   Esc back");
+      snprintf(hint, sizeof(hint), "Enter open   Hold/Space select   Delete   Ctrl+N rename   Ctrl+T transfer   Esc back");
     else
       snprintf(hint, sizeof(hint), "Enter new note   Esc back");
     const int top = barTopY(renderer);
@@ -1460,7 +1460,9 @@ void drawRenameScreen(GfxRenderer& renderer, HalGPIO& gpio) {
                   "Type the title on a Bluetooth keyboard.", sw - 28, tc);
   // The note's format (work order 1.10): Enter saves as renameExt; the two Save buttons pick either.
   drawClippedText(renderer, FONT_UI, 14, boxY + boxH + 14 + renderer.getLineHeight(FONT_UI) + 8,
-                  strcmp(renameExt, ".md") == 0 ? "Enter saves as .md." : "Enter saves as .txt.", sw - 28, tc);
+                  strcmp(renameExt, ".md") == 0 ? (CLASSIC ? "Enter saves as .md. Up/Down: .txt" : "Enter saves as .md.")
+                                                : (CLASSIC ? "Enter saves as .txt. Up/Down: .md" : "Enter saves as .txt."),
+                  sw - 28, tc);
 
   const BarButton bar[4] = {{"Cancel", true}, {"Save .txt", true}, {"Save .md", true}, {nullptr, false}};
   drawButtonBar(renderer, bar, tc, -1);

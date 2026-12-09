@@ -43,14 +43,14 @@ constexpr bool kOrientationLocked = false;
 constexpr Orientation kLockedOrientation = Orientation::PORTRAIT;
 #endif
 
-// Button-only devices (E1001, X4 Classic): the original v2.1 list look (small header, plain rows, compact button
-// strip) instead of the touch layout. The E1001 has no Back button: Up and Down together are Back there. The X4 Classic
-// has the X4's front row (Left, Right, Confirm, Back) and a side pair (Up, Down), and is held in any orientation.
+// Button-only devices (E1001, X4, X4 Classic): the original v2.1 list look (small header, plain rows, compact button
+// strip) instead of the touch layout. The E1001 has no Back button: Up and Down together are Back there. The X4 and
+// X4 Classic have a front row (Left, Right, Confirm, Back) and a side pair (Up, Down), and are held in any orientation.
 #if defined(FREEINK_DEVICE_E1001) && FREEINK_DEVICE_E1001
 constexpr bool kClassicUi = true;
 constexpr bool kUpDownIsBack = true;
 constexpr bool kFrontRowAndSidePair = false;
-#elif defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC
+#elif (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC) || (defined(FREEINK_DEVICE_X4) && FREEINK_DEVICE_X4)
 constexpr bool kClassicUi = true;
 constexpr bool kUpDownIsBack = false;
 constexpr bool kFrontRowAndSidePair = true;

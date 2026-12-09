@@ -949,6 +949,9 @@ static void dispatchEvent(const KeyEvent& event) {
         const int b = event.keyCode - HID_KEY_BAR0;
         if (b == 1 || b == 2) snprintf(renameExt, sizeof(renameExt), "%s", b == 2 ? ".md" : ".txt");
         handleRenameKey(barKey(b, HID_KEY_ENTER, 0), 0);
+      } else if (kClassicUi && (event.keyCode == HID_KEY_UP || event.keyCode == HID_KEY_DOWN)) {
+        snprintf(renameExt, sizeof(renameExt), "%s", strcmp(renameExt, ".md") == 0 ? ".txt" : ".md");
+        screenDirty = true;
       } else {
         handleRenameKey(event.keyCode, event.modifiers);
       }
