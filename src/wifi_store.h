@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shared_json_file.h"
+
 // Saved Wi-Fi networks in /.config/wifi.json, in the format CrossPoint reads and writes.
 namespace wifi_store {
 
@@ -19,7 +21,7 @@ struct List {
   char lastConnected[MAX_SSID_BYTES + 1] = "";
 };
 
-enum class LoadResult { Loaded, Missing, Error };
+using LoadResult = shared_json_file::ReadResult;
 
 // Fills `list` from the file; the list stays empty unless Loaded. Error covers a card that did not answer.
 LoadResult load(List& list);

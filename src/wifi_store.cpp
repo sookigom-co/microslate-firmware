@@ -13,12 +13,12 @@
 #include <new>
 
 #include "config.h"
+#include "shared_json_file.h"
 
 namespace wifi_store {
 
 namespace {
 
-constexpr char CONFIG_DIR[] = "/.config";
 constexpr char TMP_PATH[] = "/.config/wifi.json.tmp";
 // Eight entries stay under 2 KB; anything larger is not a file of ours.
 constexpr size_t MAX_FILE_BYTES = 4096;
@@ -125,56 +125,12 @@ bool parseEntry(const cJSON* obj, Entry& out) {
   return true;
 }
 
-// Reads the whole file into `buf` (NUL-terminated, "" for 0 bytes); Error when too large or unreadable.
-LoadResult readFile(const char* path, char* buf, size_t cap) {
-  // exists() is also false when the card fails to wake from sleep().
-  if (!SdMan.exists(path)) return SdMan.ready() ? LoadResult::Missing : LoadResult::Error;
-  auto file = SdMan.open(path, O_RDONLY);
-  if (!file.isOpen()) return LoadResult::Error;
-  const uint64_t size = file.fileSize();
-  int n = 0;
-  if (size >= cap) n = -1;
-  else if (size > 0) n = file.read(buf, static_cast<size_t>(size));
-  file.close();
-  if (n < 0 || static_cast<uint64_t>(n) != size) return LoadResult::Error;
-  buf[n] = '\0';
-  return LoadResult::Loaded;
-}
-
-// False when arrays or objects nest deeper than MAX_JSON_DEPTH outside string literals.
-bool nestingWithinLimit(const char* text) {
-  int depth = 0;
-  bool inString = false;
-  for (const char* p = text; *p; p++) {
-    if (inString) {
-      if (*p == '\\' && p[1]) p++;
-      else if (*p == '"') inString = false;
-    } else if (*p == '"') {
-      inString = true;
-    } else if (*p == '[' || *p == '{') {
-      if (++depth > MAX_JSON_DEPTH) return false;
-    } else if (*p == ']' || *p == '}') {
-      if (--depth < 0) return false;
-    }
-  }
-  return true;
-}
-
-// The parsed document, or nullptr unless `text` is a JSON object within the nesting limit.
-cJSON* parseObject(const char* text) {
-  if (!nestingWithinLimit(text)) return nullptr;
-  cJSON* root = cJSON_Parse(text);
-  if (cJSON_IsObject(root)) return root;
-  cJSON_Delete(root);
-  return nullptr;
-}
-
 // Loads a complete .tmp left by an interrupted save and renames it into place.
 LoadResult recoverTmp(char* buf, size_t cap, cJSON*& root) {
-  const LoadResult read = readFile(TMP_PATH, buf, cap);
+  const LoadResult read = shared_json_file::read(TMP_PATH, buf, cap);
   if (read != LoadResult::Loaded) return read;
   // An unparsable .tmp counts as missing; the next save overwrites it.
-  root = parseObject(buf);
+  root = shared_json_file::parseObject(buf, MAX_JSON_DEPTH);
   if (!root) return LoadResult::Missing;
   // Deletes the empty wifi.json, then renames the .tmp into place.
   if (SdMan.exists(PATH) && !SdMan.remove(PATH)) {
@@ -215,27 +171,6 @@ cJSON* buildDocument(const List& list) {
   return root;
 }
 
-// Same order as CrossPoint: write .tmp, delete the old file, rename.
-bool writeReplacing(const char* text) {
-  if (!SdMan.exists(CONFIG_DIR) && !SdMan.mkdir(CONFIG_DIR)) return false;
-  // remove() needs the same write access; check it before the .tmp is truncated.
-  if (SdMan.exists(PATH)) {
-    auto existing = SdMan.open(PATH, O_WRONLY);
-    if (!existing.isOpen()) return false;
-    existing.close();
-  }
-  auto file = SdMan.open(TMP_PATH, O_WRONLY | O_CREAT | O_TRUNC);
-  if (!file.isOpen()) return false;
-  const size_t len = strlen(text);
-  const bool written = file.write(text, len) == len;
-  if (!file.close() || !written) {
-    SdMan.remove(TMP_PATH);
-    return false;
-  }
-  if (SdMan.exists(PATH) && !SdMan.remove(PATH)) return false;
-  return SdMan.rename(TMP_PATH, PATH);
-}
-
 }  // namespace
 
 LoadResult load(List& list) {
@@ -243,14 +178,14 @@ LoadResult load(List& list) {
   list.lastConnected[0] = '\0';
   std::unique_ptr<char[]> buf(new (std::nothrow) char[MAX_FILE_BYTES]);
   if (!buf) return LoadResult::Error;
-  const LoadResult read = readFile(PATH, buf.get(), MAX_FILE_BYTES);
+  const LoadResult read = shared_json_file::read(PATH, buf.get(), MAX_FILE_BYTES);
   if (read == LoadResult::Error) return read;
   cJSON* root = nullptr;
   if (read == LoadResult::Missing || !buf[0]) {
     const LoadResult recovered = recoverTmp(buf.get(), MAX_FILE_BYTES, root);
     if (recovered != LoadResult::Loaded) return recovered;
   } else {
-    root = parseObject(buf.get());
+    root = shared_json_file::parseObject(buf.get(), MAX_JSON_DEPTH);
     if (!root) {
       DBG_PRINTLN("[WIFI] wifi.json is not a JSON object");
       return LoadResult::Error;
@@ -276,7 +211,7 @@ bool save(const List& list) {
   char* text = cJSON_PrintUnformatted(root);
   cJSON_Delete(root);
   if (!text) return false;
-  const bool ok = writeReplacing(text);
+  const bool ok = shared_json_file::writeReplacing(PATH, TMP_PATH, text);
   cJSON_free(text);
   if (!ok) {
     DBG_PRINTLN("[WIFI] wifi.json write failed");
