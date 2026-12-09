@@ -23,11 +23,9 @@ extern KeyboardLayout currentKeyboardLayout;
 // External functions
 void storePairedDevice(const std::string& address, const std::string& name);
 bool getStoredDevice(std::string& address, std::string& name);
-void clearStoredDevice();
 uint32_t getCurrentPasskey();
 bool isDeviceScanning();
 void refreshScanNow();
-void clearAllBluetoothBonds();
 
 // --- Input Queue ---
 static KeyEvent inputQueue[INPUT_QUEUE_SIZE];

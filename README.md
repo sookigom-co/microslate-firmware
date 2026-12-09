@@ -28,7 +28,7 @@ A dedicated writing firmware for the **Xteink X4** e-paper device. Pairs with an
 - **WiFi Sync** — one-button backup of all notes to your PC over WiFi. Saves network credentials for instant reconnect. Read-only server — nothing on the device can be modified over the network
 - **Standalone Build** — all libraries are bundled in the repo; no sibling projects required
 - **Dual-Boot** — optional combined firmware that includes CrossPoint (an e-reader) in a second OTA slot. A "CrossPoint" entry appears in the main menu; selecting it reboots into the reader. CrossPoint gains a reciprocal "MicroSlate" entry. Both apps work normally when flashed standalone.
-- **Settings Backup** — BLE pairing info and UI preferences are backed up to the SD card as JSON files in `/.config/microslate/`. They are silently restored after a firmware flash so you don't need to re-pair your keyboard. Saved WiFi networks live only on the SD card, in `/.config/wifi.json`, the same file CrossPoint uses (passwords are obfuscated with the device's MAC address, not stored in plain text). On the first boot after updating, the old `/microslate/` folder becomes `/.config/microslate/` and networks saved by an older build are moved into `/.config/wifi.json`.
+- **Settings Backup** — UI preferences are backed up to the SD card as JSON in `/.config/microslate/`, and the paired keyboards are kept in `/.config/bluetooth.json`, the list CrossPoint shows as its paired remotes. Both are silently restored after a firmware flash, so your keyboards stay listed. Saved WiFi networks live only on the SD card, in `/.config/wifi.json`, the same file CrossPoint uses (passwords are obfuscated with the device's MAC address, not stored in plain text). On the first boot after updating, the old `/microslate/` folder becomes `/.config/microslate/`, networks saved by an older build are moved into `/.config/wifi.json`, and the keyboards saved by an older build are moved into `/.config/bluetooth.json` (the old `ble_kb.json` is deleted).
 
 ## Hardware Requirements
 
@@ -185,6 +185,8 @@ Shows all keyboards saved on the device (up to 4). The currently active keyboard
 
 To pair a second keyboard, go to **Settings → Bluetooth**, scan, and connect. Both keyboards will then appear in the Paired Keyboards list. On each boot the device tries the last-used keyboard first, then works through the rest of the list until one connects.
 
+In a dual-boot install the list is shared with CrossPoint through `/.config/bluetooth.json`: a device paired in either app appears in both, and forgetting it in either app removes the pairing for both. The pairing keys themselves are kept by each app's Bluetooth stack, not in this file; with the current build a keyboard paired in one app may not connect in the other until it is forgotten and paired again there, which removes the pairing from the first app. The list holds at most 4 devices in total, and pairing a fifth replaces the oldest entry, which may be a CrossPoint remote.
+
 ### Bluetooth Settings
 
 | Key | Action |
@@ -274,6 +276,9 @@ xteink-writer-firmware/
 │   ├── ui_renderer.cpp   — screen rendering for all UI modes
 │   ├── wifi_sync.cpp     — WiFi sync server and state machine
 │   ├── wifi_store.cpp    — saved WiFi networks in the shared /.config/wifi.json
+│   ├── bluetooth_device_list.cpp — the paired-device list and its JSON form, as CrossPoint reads it (host test in test/host/)
+│   ├── bluetooth_device_store.cpp — load and save of the shared /.config/bluetooth.json
+│   ├── shared_json_file.cpp — whole-file read and replace-write for the shared /.config files
 │   ├── config_migration.cpp — one-time move of an older card to the /.config layout
 │   └── config.h          — enums, buffer sizes, constants
 ├── sync/

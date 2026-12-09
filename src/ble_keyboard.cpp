@@ -1,10 +1,14 @@
 #include "ble_keyboard.h"
+#include "bluetooth_device_list.h"
 #include "input_handler.h"
 #include "sd_backup.h"
 #include "i18n.h"
 
 #include <NimBLEDevice.h>
 #include <Preferences.h>
+
+static_assert(MAX_PAIRED_KEYBOARDS == bluetooth_device_list::MAX_DEVICES,
+              "the NVS slots and the shared list hold the same number of keyboards");
 
 // HID service and characteristic UUIDs
 static NimBLEUUID hidServiceUUID("1812");
@@ -443,12 +447,7 @@ static void bleConnectTask(void* param) {
 
   // Step 1: Connect (blocks this task, main loop continues)
   NimBLEAddress addr(keyboardAddress, keyboardAddressType);
-  // NOTE: we deliberately do NOT delete the bond here. The old code deleted it on
-  // EVERY connect attempt, forcing a full "Just Works" re-pair each time — which is
-  // why a keyboard that dropped mid-session often failed to come back. Stale
-  // cross-session bonds (the documented NimBLE security-state crash) are cleared once
-  // at boot in bleSetup(); the bond established on the first connect then persists, so
-  // in-session reconnects are fast encrypted reconnects with no re-pairing.
+  // The stored bond is kept: a known keyboard reconnects encrypted instead of pairing again.
   if (!pClient->connect(addr, true)) {
     DBG_PRINTLN("[BLE-Task] Connection failed");
     bleState = BLEState::DISCONNECTED;
@@ -598,56 +597,103 @@ static void nvs_clearSlot(int idx) {
   nvs_kbKey(key, idx, "type"); prefs.remove(key);
 }
 
-// --- SD card backup for BLE pairing ---
+// --- Shared device list (/.config/bluetooth.json, kept together with CrossPoint) ---
 
-static constexpr char BLE_BACKUP_PATH[] = "/.config/microslate/ble_kb.json";
+// The MicroSlate-only backup of older builds, merged once into the shared list.
+static constexpr char LEGACY_BACKUP_PATH[] = "/.config/microslate/ble_kb.json";
+// NVS flag: the keyboards stored before the shared list existed have been merged into it.
+static constexpr char SHARED_MERGED_KEY[] = "shared_merged";
 
-// Set from the ble_conn task when a new keyboard is stored; consumed by bleLoop()
-// on the main task, which owns all SPI (display + SD) access.
-static volatile bool bleBackupPending = false;
+// Set from the ble_conn task when a keyboard is stored; bleLoop() on the main task (SPI owner) acts on it.
+static volatile bool sharedListWritePending = false;
+// A failed write is tried again 5 s later (main task only).
+static bool sharedListRetryArmed = false;
+static uint32_t sharedListFailedAtMs = 0;
 
-static void writeBleBackup() {
-    static char buf[512];
-    int count = nvs_loadCount();
-    int last  = (int)prefs.getUChar("last_kb", 0);
-    snprintf(buf, sizeof(buf), "{\"count\":%d,\"last\":%d", count, last);
-    for (int i = 0; i < count; i++) {
-        std::string addr = nvs_loadAddr(i);
-        std::string name = nvs_loadName(i);
-        uint8_t     type = nvs_loadType(i);
-        char tmp[16];
-        snprintf(tmp, sizeof(tmp), ",\"a%d\":\"", i);  strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
-        jsonAppendStr(buf, sizeof(buf), addr.c_str());  strncat(buf, "\"", sizeof(buf) - strlen(buf) - 1);
-        snprintf(tmp, sizeof(tmp), ",\"n%d\":\"", i);  strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
-        jsonAppendStr(buf, sizeof(buf), name.c_str());  strncat(buf, "\"", sizeof(buf) - strlen(buf) - 1);
-        snprintf(tmp, sizeof(tmp), ",\"t%d\":%d", i, type);
-        strncat(buf, tmp, sizeof(buf) - strlen(buf) - 1);
+static void readNvsList(bluetooth_device_list::List& list) {
+  list.count = 0;
+  const int count = nvs_loadCount();
+  for (int i = 0; i < count && list.count < bluetooth_device_list::MAX_DEVICES; i++) {
+    const std::string addr = nvs_loadAddr(i);
+    const std::string name = nvs_loadName(i);
+    if (bluetooth_device_list::setDevice(list.devices[list.count], addr.c_str(), name.c_str(), nvs_loadType(i))) {
+      list.count++;
     }
-    strncat(buf, "}", sizeof(buf) - strlen(buf) - 1);
-    sdEnsureMicroslateDir();
-    sdWriteFile(BLE_BACKUP_PATH, buf);
+  }
 }
 
-static void restoreBleBackup() {
-    static char buf[512];
-    if (!sdReadFile(BLE_BACKUP_PATH, buf, sizeof(buf))) return;
-    int count = jsonGetInt(buf, "count");
-    int last  = jsonGetInt(buf, "last");
-    if (count < 0) return;
-    for (int i = 0; i < count && i < MAX_PAIRED_KEYBOARDS; i++) {
-        char aKey[8], nKey[8], tKey[8];
-        snprintf(aKey, sizeof(aKey), "a%d", i);
-        snprintf(nKey, sizeof(nKey), "n%d", i);
-        snprintf(tKey, sizeof(tKey), "t%d", i);
-        char addr[32] = "", name[64] = "";
-        jsonGetStr(buf, aKey, addr, sizeof(addr));
-        jsonGetStr(buf, nKey, name, sizeof(name));
-        int type = jsonGetInt(buf, tKey);
-        if (addr[0]) nvs_saveKb(i, addr, name, (uint8_t)(type >= 0 ? type : 0));
-    }
-    prefs.putUChar("kb_count", (uint8_t)count);
-    if (last >= 0) prefs.putUChar("last_kb", (uint8_t)last);
-    DBG_PRINTF("[BLE] Restored %d paired keyboard(s) from SD backup\n", count);
+// Replaces the stored keyboards with `list`; last_kb follows its keyboard or is dropped.
+static void writeNvsList(const bluetooth_device_list::List& list) {
+  const int oldCount = nvs_loadCount();
+  const int lastKb = getLastUsedKeyboardIndex();
+  const std::string lastAddr = lastKb >= 0 ? nvs_loadAddr(lastKb) : std::string();
+  for (int i = 0; i < list.count; i++) {
+    const bluetooth_device_list::Device& d = list.devices[i];
+    // The list shows the address of a device whose name is unknown.
+    nvs_saveKb(i, d.addr, d.name[0] ? d.name : d.addr, d.addrType);
+  }
+  for (int i = list.count; i < oldCount; i++) nvs_clearSlot(i);
+  prefs.putUChar("kb_count", (uint8_t)list.count);
+  const int newLast = lastAddr.empty() ? -1 : bluetooth_device_list::find(list, lastAddr.c_str());
+  if (newLast >= 0) prefs.putUChar("last_kb", (uint8_t)newLast);
+  else prefs.remove("last_kb");
+}
+
+static bool writeSharedList() {
+  bluetooth_device_list::List list;
+  readNvsList(list);
+  return bluetooth_device_list::save(list);
+}
+
+// Keyboards saved by an older build's SD backup, read when NVS was wiped by a firmware flash.
+static void restoreLegacyBackup() {
+  static char buf[512];
+  if (!sdReadFile(LEGACY_BACKUP_PATH, buf, sizeof(buf))) return;
+  int count = jsonGetInt(buf, "count");
+  const int last = jsonGetInt(buf, "last");
+  if (count < 0) return;
+  if (count > MAX_PAIRED_KEYBOARDS) count = MAX_PAIRED_KEYBOARDS;
+  for (int i = 0; i < count; i++) {
+    char aKey[8], nKey[8], tKey[8];
+    snprintf(aKey, sizeof(aKey), "a%d", i);
+    snprintf(nKey, sizeof(nKey), "n%d", i);
+    snprintf(tKey, sizeof(tKey), "t%d", i);
+    char addr[32] = "", name[64] = "";
+    jsonGetStr(buf, aKey, addr, sizeof(addr));
+    jsonGetStr(buf, nKey, name, sizeof(name));
+    const int type = jsonGetInt(buf, tKey);
+    if (addr[0]) nvs_saveKb(i, addr, name, (uint8_t)(type >= 0 ? type : 0));
+  }
+  prefs.putUChar("kb_count", (uint8_t)count);
+  if (last >= 0 && last < count) prefs.putUChar("last_kb", (uint8_t)last);
+  DBG_PRINTF("[BLE] Restored %d paired keyboard(s) from the old SD backup\n", count);
+}
+
+// Merges the keyboards stored before the shared file existed into it once; after that the file wins.
+static void syncSharedList() {
+  using bluetooth_device_list::List;
+  using bluetooth_device_list::LoadResult;
+  List stored;
+  readNvsList(stored);
+  List file;
+  const LoadResult state = bluetooth_device_list::load(file);
+  if (state == LoadResult::Error) {
+    DBG_PRINTLN("[BLE] bluetooth.json unreadable; stored keyboards kept");
+    return;
+  }
+  if (!prefs.getBool(SHARED_MERGED_KEY, false)) {
+    // The file's devices come first; ours fill the remaining slots.
+    const bool added = bluetooth_device_list::addMissing(file, stored);
+    if ((added || state == LoadResult::Missing) && !bluetooth_device_list::save(file)) return;
+    prefs.putBool(SHARED_MERGED_KEY, true);
+    if (SdMan.exists(LEGACY_BACKUP_PATH)) SdMan.remove(LEGACY_BACKUP_PATH);
+  } else if (state == LoadResult::Missing) {
+    bluetooth_device_list::save(stored);
+    return;
+  }
+  if (bluetooth_device_list::sameAddresses(file, stored)) return;
+  writeNvsList(file);
+  DBG_PRINTF("[BLE] Keyboards taken from bluetooth.json (%d)\n", file.count);
 }
 
 // --- Public API ---
@@ -721,8 +767,8 @@ void bleSetup() {
   }
   applyBleTxPower();
 
-  // Restore from SD backup if NVS was wiped (e.g. after a firmware flash)
-  if (!prefs.isKey("kb_count")) restoreBleBackup();
+  // Keyboards saved by an older build, when NVS was wiped by a firmware flash.
+  if (!prefs.isKey("kb_count")) restoreLegacyBackup();
 
   NimBLEScan* scan = NimBLEDevice::getScan();
   scan->setScanCallbacks(&scanCallbacks, true);
@@ -749,18 +795,8 @@ void bleSetup() {
     }
   }
 
-  // Clear possibly-stale cross-session bonds ONCE per boot, before any connect. After an
-  // unclean shutdown a keyboard's old bond can leave NimBLE in a security state that
-  // crashes on the next encrypted reconnect. We wipe stored bonds here at startup and
-  // then never delete them again this session (see bleConnectTask) — so the fresh bond
-  // from the first connect is reused for fast, reliable in-session reconnects.
-  {
-    int n = nvs_loadCount();
-    for (int i = 0; i < n; i++) {
-      std::string a = nvs_loadAddr(i);
-      if (!a.empty()) NimBLEDevice::deleteBond(NimBLEAddress(a, nvs_loadType(i)));
-    }
-  }
+  // The bond store is shared with CrossPoint: never wipe it here.
+  syncSharedList();
 
   // Prime auto-reconnect: start with last-used keyboard, give it 5s before first attempt
   // so the keyboard's supervision timeout from the previous session has time to expire.
@@ -782,12 +818,17 @@ void bleSetup() {
 }
 
 void bleLoop() {
-  // Flush a deferred SD backup requested by the ble_conn task (first-time pairing).
-  // Runs here on the main task so it can never overlap an e-ink refresh on the
-  // shared SPI bus. Wait until the connect task has fully exited.
-  if (bleBackupPending && connectTaskHandle == nullptr) {
-    bleBackupPending = false;
-    writeBleBackup();
+  // A pairing's deferred write, done on the main task (SPI owner) once the connect task has exited.
+  if (sharedListWritePending && connectTaskHandle == nullptr &&
+      (!sharedListRetryArmed || millis() - sharedListFailedAtMs >= 5000)) {
+    sharedListWritePending = false;  // cleared first: a store landing during the write sets it again
+    if (writeSharedList()) {
+      sharedListRetryArmed = false;
+    } else {
+      sharedListWritePending = true;
+      sharedListRetryArmed = true;
+      sharedListFailedAtMs = millis();
+    }
   }
 
   // Detect when a one-shot scan finishes
@@ -1021,7 +1062,8 @@ bool removePairedKeyboard(int index) {
 
   reconnectKeyboardIndex = 0;
   DBG_PRINTF("[BLE] Removed paired keyboard slot %d (%s)\n", index, addr.c_str());
-  writeBleBackup();
+  // A failed write is retried from bleLoop().
+  if (!writeSharedList()) sharedListWritePending = true;
   return true;
 }
 
@@ -1040,7 +1082,6 @@ void connectToPairedKeyboard(int index) {
   nextConnectTimeoutMs = CONNECT_TIMEOUT_MS;   // user-initiated: allow full time
   connectToKeyboard = true;
   DBG_PRINTF("[BLE] Switching to paired keyboard %d: %s\n", index, keyboardAddress.c_str());
-  writeBleBackup();
 }
 
 void storePairedDevice(const std::string& address, const std::string& name) {
@@ -1061,8 +1102,18 @@ void storePairedDevice(const std::string& address, const std::string& name) {
     idx = count;
     prefs.putUChar("kb_count", (uint8_t)(count + 1));
   } else {
-    // List full: evict slot 0 (oldest), shift everything down
-    for (int i = 0; i < MAX_PAIRED_KEYBOARDS - 1; i++) {
+    // List full: evict the keyboard whose keys NimBLE dropped for this pairing, else the oldest (slot 0).
+    int evict = 0;
+    for (int i = 0; i < MAX_PAIRED_KEYBOARDS; i++) {
+      const std::string a = nvs_loadAddr(i);
+      if (!a.empty() && !NimBLEDevice::isBonded(NimBLEAddress(a, nvs_loadType(i)))) {
+        evict = i;
+        break;
+      }
+    }
+    const std::string evicted = nvs_loadAddr(evict);
+    if (!evicted.empty()) NimBLEDevice::deleteBond(NimBLEAddress(evicted, nvs_loadType(evict)));
+    for (int i = evict; i < MAX_PAIRED_KEYBOARDS - 1; i++) {
       nvs_saveKb(i, nvs_loadAddr(i + 1), nvs_loadName(i + 1), nvs_loadType(i + 1));
     }
     idx = MAX_PAIRED_KEYBOARDS - 1;
@@ -1072,11 +1123,8 @@ void storePairedDevice(const std::string& address, const std::string& name) {
   prefs.putUChar("last_kb", (uint8_t)idx);
   DBG_PRINTF("[BLE] Stored new paired keyboard slot %d: %s (%s)\n",
              idx, name.c_str(), address.c_str());
-  // Do NOT write the SD backup here: this function runs inside the ble_conn task
-  // during a first-time pairing, while the main task may be mid e-ink refresh.
-  // The SD card and display share the SPI bus, and concurrent access from two
-  // tasks corrupts the bus and crashes the device. Defer to bleLoop() (main task).
-  bleBackupPending = true;
+  // Written to the shared file by bleLoop() on the main task: this runs in the ble_conn task.
+  sharedListWritePending = true;
 }
 
 bool getStoredDevice(std::string& address, std::string& name) {
@@ -1099,22 +1147,4 @@ void refreshScanNow() {
   discoveredDevices.clear();
   NimBLEDevice::getScan()->clearResults();
   startDeviceScan();
-}
-
-void clearAllBluetoothBonds() {
-  NimBLEDevice::deleteAllBonds();
-  clearStoredDevice();
-  DBG_PRINTLN("[BLE] Deleted all bonds + cleared stored device");
-}
-
-void clearStoredDevice() {
-  int count = nvs_loadCount();
-  for (int i = 0; i < count; i++) nvs_clearSlot(i);
-  prefs.putUChar("kb_count", 0);
-  prefs.remove("last_kb");
-  NimBLEDevice::deleteAllBonds();
-  keyboardAddress = "";
-  reconnectKeyboardIndex = 0;
-  DBG_PRINTLN("[BLE] Cleared all paired keyboards and bonds");
-  writeBleBackup();
 }

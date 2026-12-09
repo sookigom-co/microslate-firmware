@@ -27,6 +27,8 @@ CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_CTRL_MODEM_SLEEP=y
 CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
 CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
+# Four bond slots, like CrossPoint: the two apps share NimBLE's bond store.
+CONFIG_BT_NIMBLE_MAX_BONDS=4
 
 #
 # PHY power down when idle

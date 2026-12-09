@@ -57,7 +57,6 @@ void connectToPairedKeyboard(int index);
 // Internal helpers (also used by ui_renderer for backwards compat)
 void storePairedDevice(const std::string& address, const std::string& name);
 bool getStoredDevice(std::string& address, std::string& name);
-void clearStoredDevice();
 
 // Function for getting current passkey for UI display
 uint32_t getCurrentPasskey();
@@ -73,5 +72,4 @@ void        cycleBleTxPower(int dir);  // dir>=0: more power, dir<0: less
 bool isDeviceScanning();
 uint32_t getScanAgeMs();
 void refreshScanNow();
-void clearAllBluetoothBonds();
 void cancelPendingConnection();
