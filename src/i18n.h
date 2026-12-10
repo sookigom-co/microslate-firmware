@@ -367,7 +367,7 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(WEB_PICTURES_FULL,   "The MicroSlate is full of pictures. Delete some on the device first.", "MicroSlate에 그림이 가득 찼습니다. 기기에서 먼저 몇 개를 지우세요.") \
   /* firmware update */ \
   X(NO_UPDATE,           "No update",       "업데이트 없음") \
-  X(HAS_VERSION_FMT,     "This MicroSlate has version %s.", "이 MicroSlate의 버전은 %s입니다.") \
+  X(HAS_VERSION_FMT,     "MicroSlate version %s", "MicroSlate 버전 %s") \
   X(UPDATES_LATER,       "Updates for this device come with a later release.", "이 기기용 업데이트는 나중에 나옵니다.") \
   /* notices */ \
   X(NOTE_UNREADABLE,     "This note could not be read", "이 노트를 읽을 수 없습니다") \

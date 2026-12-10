@@ -460,7 +460,7 @@ static const Slot kSlots[] = {
     // Firmware update, as the X4 shows it.
     {StrId::SET_FW_UPDATE, SMALL, true, P - 90, L - 90, nullptr},
     {StrId::NO_UPDATE, UI, true, P - 40, L - 40, nullptr},
-    {StrId::HAS_VERSION_FMT, UI, false, P - 40, L - 40, "3.0.0-ko"},
+    {StrId::HAS_VERSION_FMT, UI, false, P - 40, L - 40, "3.10.10-ko.99"},
     {StrId::UPDATES_LATER, UI, false, P - 40, L - 40, nullptr},
     // Sleep screen setting (drawSleepPictures): header, note (sw - 40), preview band (bold, sw - 24), rows.
     {StrId::SLEEP_SCREEN, SMALL, true, P - 90, L - 90, nullptr},
@@ -523,6 +523,19 @@ static void testRows() {
       if (w > sw - 14 - 62) printf("  too wide: row %s is %d px in %d\n", kIds[static_cast<int>(r.label)], w, sw - 76);
       CHECK(w <= sw - 14 - 62);
     }
+  }
+}
+
+// The longest version name planned (3.10.10-ko.99) fits the update screen line and the settings row in both languages.
+static void testVersionFits() {
+  const char* version = "3.10.10-ko.99";
+  for (Language lang : {Language::ENGLISH, Language::KOREAN}) {
+    const int line = textWidth(UI, false, expand(trIn(lang, StrId::HAS_VERSION_FMT), version));
+    const int row = textWidth(UI, false, trIn(lang, StrId::SET_FW_UPDATE)) + textWidth(UI, true, std::string("v") + version);
+    printf("version %s: line %d px in %d, row %d px in %d\n", lang == Language::KOREAN ? "ko" : "en", line, P - 40, row,
+           P - 14 - 62);
+    CHECK(line <= P - 40);
+    CHECK(row <= P - 14 - 62);
   }
 }
 
@@ -871,6 +884,7 @@ int main() {
   testGlyphs();
   testWidths();
   testRows();
+  testVersionFits();
   testBuffers();
   testSharedLines();
   testLineCounts();
