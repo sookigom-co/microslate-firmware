@@ -5,6 +5,10 @@
 #define REPLACEMENT_GLYPH 0xFFFD
 
 uint32_t utf8NextCodepoint(const unsigned char** string);
+// Length of s[0, len) without a last character that is cut short.
+size_t utf8CompleteLen(const char* s, size_t len);
+// Length of s[0, len) without its last character (a lone continuation byte counts as one).
+size_t utf8PrevCharStart(const char* s, size_t len);
 // Remove the last UTF-8 codepoint from a std::string and return the new size.
 size_t utf8RemoveLastChar(std::string& str);
 // Truncate string by removing N UTF-8 codepoints from the end.

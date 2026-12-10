@@ -20,7 +20,7 @@ static uint32_t codepointAt(const char* t, int i, int end) {
   if (n == 1) return c;
   uint32_t cp = c & ((1U << (7 - n)) - 1);
   for (int k = 1; k < n; k++) cp = (cp << 6) | ((unsigned char)t[i + k] & 0x3F);
-  return cp;
+  return cp ? cp : 0xFFFD;
 }
 
 static int charWidth(const char* t, int i, int end, const WrapParams& p) {

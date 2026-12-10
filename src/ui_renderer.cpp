@@ -834,8 +834,13 @@ static void drawEditorText(GfxRenderer& r, int fontId, int x, int y, const char*
     while (i + n < len && text[i + n] != '\t' && n < (int)sizeof(seg) - 1) n++;
     memcpy(seg, text + i, n);
     seg[n] = '\0';
-    drawClippedText(r, fontId, x, y, seg, right - x, black);
-    x += r.getTextAdvanceX(fontId, seg);
+    const int adv = r.getTextAdvanceX(fontId, seg);
+    // Trailing spaces hang past the wrap width; clipping them would turn the last letters into "...".
+    int ink = n;
+    while (ink > 0 && seg[ink - 1] == ' ') ink--;
+    seg[ink] = '\0';
+    if (ink > 0) drawClippedText(r, fontId, x, y, seg, right - x, black);
+    x += adv;
     i += n;
   }
 }

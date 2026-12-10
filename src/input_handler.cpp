@@ -17,6 +17,7 @@
 
 #include <HidCore.h>
 #include <Keymap.h>
+#include <Utf8.h>
 #include "touch_targets.h"
 
 #include <Arduino.h>
@@ -648,7 +649,7 @@ static void handleRenameKey(uint8_t keyCode, uint8_t modifiers) {
 
   if (keyCode == HID_KEY_BACKSPACE) {
     if (renameBufferLen > 0) {
-      renameBufferLen--;
+      renameBufferLen = (int)utf8PrevCharStart(renameBuffer, (size_t)renameBufferLen);
       renameBuffer[renameBufferLen] = '\0';
       screenDirty = true;
     }

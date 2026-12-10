@@ -7,6 +7,7 @@
 #include "editor_prof.h"
 #include "sync/cloud_service.h"
 #include "wall_clock.h"
+#include <Utf8.h>
 #include <Arduino.h>
 #include <SDCardManager.h>
 #include <Preferences.h>
@@ -220,6 +221,7 @@ static void filenameToTitle(const char* filename, char* out, int maxLen) {
       out[j++] = c;
     }
   }
+  j = (int)utf8CompleteLen(out, (size_t)j);
   out[j] = '\0';
   if (j == 0) strncpy(out, "Untitled", maxLen - 1);
 }
