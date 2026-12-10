@@ -14,6 +14,7 @@
 #include "frontlight.h"
 #include "settings_menu.h"
 #include "ui_renderer.h"
+#include "hangul_ime.h"
 
 #include <HidCore.h>
 #include <Keymap.h>
@@ -244,9 +245,116 @@ char hidToAscii(uint8_t hid, uint8_t modifiers) {
   return text[0];
 }
 
+// --- Hangul input ---
+// In Hangul mode the letter keys type jamo whatever the keyboard layout; the other keys keep the layout's meaning.
+static bool g_hangulMode = false;
+static bool g_hangulStored = false;   // the value the settings save, 5 s after the last switch or before sleep
+static uint32_t g_hangulChangedMs = 0;
+static bool g_stopRepeat = false;     // a held switch key switches once
+
+// Where the syllable being composed sits, and the field as it was right after the last composing edit.
+enum class ComposeIn : uint8_t { Nothing, Editor, Find };
+static ComposeIn g_composeIn = ComposeIn::Nothing;
+static uint32_t g_composeGen = 0;
+static int g_composeCursor = -1;
+static int g_composeFindLen = -1;
+
+bool inputHangulMode() { return g_hangulMode; }
+bool inputHangulModeStored() { return g_hangulStored; }
+
+void inputSetHangulMode(bool on) {
+  g_hangulMode = g_hangulStored = on;
+  hangulCommit();
+}
+
+void inputHangulSettle(bool now) {
+  if (g_hangulStored != g_hangulMode && (now || millis() - g_hangulChangedMs >= 5000)) g_hangulStored = g_hangulMode;
+}
+
+static bool composedEditorCharStillThere() {
+  return g_composeIn == ComposeIn::Editor && editorChangeCount() == g_composeGen &&
+         editorGetCursorPosition() == g_composeCursor && !editorHasSelection();
+}
+
+bool inputHangulPreeditInEditor() { return hangulIsComposing() && composedEditorCharStillThere(); }
+
+// Starts a new syllable unless the one being composed is still the last character of this field.
+static void composeIn(ComposeIn where) {
+  const bool same = where == ComposeIn::Editor ? composedEditorCharStillThere()
+                                                : g_composeIn == ComposeIn::Find && findBufferLen == g_composeFindLen;
+  if (!same) hangulCommit();
+  g_composeIn = where;
+}
+
+// 한/영, Shift+Space, Ctrl+Space, or a lone Right Alt / Right GUI tap (not on layouts that use Right Alt as AltGr).
+static bool isHangulToggle(uint8_t keyCode, uint8_t modifiers) {
+  if (keyCode == HID_KEY_LANG1) return true;
+  if (keyCode == HID_KEY_SPACE && isShift(modifiers) && (modifiers & ~(MOD_SHIFT_LEFT | MOD_SHIFT_RIGHT)) == 0)
+    return true;
+  if (keyCode == HID_KEY_SPACE && isCtrl(modifiers) && !isAltGr(modifiers)) return true;
+  return keyCode == HID_KEY_RIGHT_MOD_TAP && !keyboardLayoutHasAltGr();
+}
+
+static void toggleHangul() {
+  hangulCommit();
+  keyboardLayoutCancelDead();
+  g_hangulMode = !g_hangulMode;
+  g_hangulChangedMs = millis();
+  g_stopRepeat = true;
+  screenDirty = true;
+}
+
+// The jamo this key types, or 0 (not Hangul mode, not a letter key, or a Ctrl/AltGr chord).
+static uint32_t hangulJamoFor(uint8_t keyCode, uint8_t modifiers) {
+  if (!g_hangulMode || isCtrl(modifiers) || isAltGr(modifiers)) return 0;
+  return hangulJamoForKey(keyCode, isShift(modifiers));
+}
+
+// Replaces the syllable before the editor cursor with the edit's commit and new syllable; a full note drops the key.
+static void applyHangulToEditor(const HangulEdit& e) {
+  char text[sizeof(e.commit) + sizeof(e.preedit)];
+  snprintf(text, sizeof(text), "%s%s", e.commit, e.preedit);
+  if (!editorReplaceBeforeCursor(e.hadPreedit, text)) hangulCommit();
+  g_composeGen = editorChangeCount();
+  g_composeCursor = editorGetCursorPosition();
+}
+
+// The same for the end of the find query.
+static void applyHangulToFind(const HangulEdit& e) {
+  int len = findBufferLen;
+  if (e.hadPreedit) len = (int)utf8PrevCharStart(findBuffer, (size_t)len);
+  const int clen = (int)strlen(e.commit), plen = (int)strlen(e.preedit);
+  if (len + clen + plen >= MAX_FIND_LEN) {
+    hangulCommit();
+    return;
+  }
+  memcpy(findBuffer + len, e.commit, (size_t)clen);
+  memcpy(findBuffer + len + clen, e.preedit, (size_t)plen);
+  findBufferLen = len + clen + plen;
+  findBuffer[findBufferLen] = '\0';
+  g_composeFindLen = findBufferLen;
+}
+
 // Handle the in-document find overlay. Enter searches / finds next, Esc closes,
 // Backspace edits the query, printable keys extend it.
 static void handleFindKey(uint8_t keyCode, uint8_t modifiers) {
+  if (const uint32_t jamo = hangulJamoFor(keyCode, modifiers)) {
+    keyboardLayoutCancelDead();
+    composeIn(ComposeIn::Find);
+    applyHangulToFind(hangulInput(jamo));
+    screenDirty = true;
+    return;
+  }
+  if (keyCode == HID_KEY_BACKSPACE && !isCtrl(modifiers)) {
+    composeIn(ComposeIn::Find);
+    HangulEdit e;
+    if (hangulBackspace(&e)) {
+      applyHangulToFind(e);
+      screenDirty = true;
+      return;
+    }
+  }
+  hangulCommit();
   if (keyCode == HID_KEY_ESCAPE) {
     editorFindMode = false;
     screenDirty = true;
@@ -418,11 +526,34 @@ static void handleEditorKey(uint8_t keyCode, uint8_t modifiers) {
     handleExitPrompt(keyCode);
     return;
   }
+  if (isHangulToggle(keyCode, modifiers)) {
+    toggleHangul();
+    return;
+  }
   // Find overlay takes over input while active.
   if (editorFindMode) {
     handleFindKey(keyCode, modifiers);
     return;
   }
+
+  // Hangul letters compose in place and Backspace takes back one jamo; any other key ends the syllable first.
+  if (const uint32_t jamo = hangulJamoFor(keyCode, modifiers)) {
+    keyboardLayoutCancelDead();
+    composeIn(ComposeIn::Editor);
+    applyHangulToEditor(hangulInput(jamo));
+    screenDirty = true;
+    return;
+  }
+  if (keyCode == HID_KEY_BACKSPACE && !isCtrl(modifiers)) {
+    composeIn(ComposeIn::Editor);
+    HangulEdit e;
+    if (hangulBackspace(&e)) {
+      applyHangulToEditor(e);
+      screenDirty = true;
+      return;
+    }
+  }
+  hangulCommit();
 
   // A waiting accent (dead) key only combines with the next typed character.
   const bool ctrl = isCtrl(modifiers) && !isAltGr(modifiers);
@@ -1394,8 +1525,9 @@ int processAllInput() {
     keyRepeat.onEvent(event.keyCode, event.modifiers, event.pressed, millis());
     if (event.pressed) keyRepeatState = currentState;
     dispatchEvent(event);
-    // An accent key waits for the next key and never repeats.
-    if (event.pressed && keyboardLayoutDeadPending()) keyRepeat.cancel();
+    // An accent key waits for the next key and never repeats; nor does a Hangul switch key.
+    if (event.pressed && (keyboardLayoutDeadPending() || g_stopRepeat)) keyRepeat.cancel();
+    g_stopRepeat = false;
     processedCount++;
   }
 
@@ -1408,6 +1540,8 @@ int processAllInput() {
       const uint8_t k = keyRepeat.tick(millis(), mods, displayCaughtUp());
       if (k) {
         dispatchEvent(KeyEvent{k, mods, true});
+        if (g_stopRepeat) keyRepeat.cancel();
+        g_stopRepeat = false;
         processedCount++;
       }
     }

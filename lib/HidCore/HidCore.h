@@ -111,4 +111,16 @@ class KeyRepeat {
   int unshown_ = 0;       // steps sent since the screen last caught up
 };
 
+// A lone tap of Right Alt or Right GUI: pressed and released with no other key or modifier in between.
+class ModTap {
+ public:
+  // Fed with a keyboard report's state after decoding; true when this report ended a lone tap.
+  bool onReport(uint8_t mods, bool anyKey);
+  void reset() { armed_ = prev_ = 0; }
+
+ private:
+  uint8_t armed_ = 0;   // the right modifier being tapped, 0 = none
+  uint8_t prev_ = 0;
+};
+
 }  // namespace hidcore

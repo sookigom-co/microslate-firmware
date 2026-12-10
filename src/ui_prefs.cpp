@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "config.h"
+#include "input_handler.h"
 #include "keyboard_layout.h"
 #include "sd_backup.h"
 #include "spell/spell_service.h"
@@ -49,6 +50,7 @@ const Pref kPrefs[] = {
     {"spell", "spell", 0, [] { return spellLang; }, [](uint8_t v) { spellLang = v; }},
     {"acorr", "acorr", 0, [] { return (uint8_t)autocorrectOn; }, [](uint8_t v) { autocorrectOn = v != 0; }},
     {"updChk", "updChk", 1, [] { return (uint8_t)updnotice::enabled; }, [](uint8_t v) { updnotice::enabled = v != 0; }},
+    {"hangul", "hangul", 0, [] { return (uint8_t)inputHangulModeStored(); }, [](uint8_t v) { inputSetHangulMode(v != 0); }},
 };
 constexpr size_t kCount = sizeof(kPrefs) / sizeof(kPrefs[0]);
 

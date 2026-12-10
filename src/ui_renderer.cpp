@@ -17,6 +17,7 @@
 #include "update/update_notice.h"
 #include "sleep/sleep_screen.h"
 #include "input_handler.h"   // the editor menu and SD warning state
+#include <Utf8.h>
 #include "settings_menu.h"
 #include "spell/spell_dict.h"
 #include "spell/spell_service.h"
@@ -940,6 +941,17 @@ static void drawEditorCursor(GfxRenderer& renderer, int cursorY, int lineHeight,
   if (cursorX >= 0 && cursorX + cursorW <= sw && cursorY >= 0 && cursorY + lineHeight <= renderer.getScreenHeight()) {
     renderer.fillRect(cursorX, cursorY, cursorW, lineHeight, tc);
   }
+
+  // Underline the Hangul syllable being composed, the character just before the cursor.
+  if (prefixLen > 0 && inputHangulPreeditInEditor()) {
+    const int lastStart = (int)utf8PrevCharStart(prefix, (size_t)prefixLen);
+    const int preeditX = cursorX - editorTextAdvance(renderer, editorFontId(fontSize), prefix + lastStart,
+                                                     prefixLen - lastStart);
+    const int underlineY = cursorY + lineHeight - 3;
+    if (preeditX >= 0 && cursorX <= sw && cursorY >= 0 && underlineY + 2 <= renderer.getScreenHeight()) {
+      renderer.fillRect(preeditX, underlineY, cursorX - preeditX, 2, tc);
+    }
+  }
 }
 
 // Get the mode indicator string for the current writing mode
@@ -991,8 +1003,8 @@ static int drawEditorHeader(GfxRenderer& renderer, HalGPIO& gpio, int sw, bool t
   // Layout indicator — shown to the left of the mode indicator when not US
   // so the user always knows which layout Ctrl+K will toggle away from.
   int layoutIndX = modeX - 8;
-  if (!keyboardLayoutIsUs()) {
-    const char* layoutInd = keyboardLayoutShortName();
+  if (inputHangulMode() || !keyboardLayoutIsUs()) {
+    const char* layoutInd = inputHangulMode() ? "\xED\x95\x9C" : keyboardLayoutShortName();   // 한
     int layoutW = renderer.getTextAdvanceX(FONT_SMALL, layoutInd);
     layoutIndX = modeX - 8 - layoutW;
     if (layoutIndX > 10)
@@ -1127,6 +1139,7 @@ static void drawEditorMenu(GfxRenderer& r, bool tc) {
         {"Ctrl+H", "Focus mode"},           {"Ctrl+W", "Word count"},
         {"Ctrl+K", "Next keyboard layout"}, {"Shift+arrows", "Select text"},
         {"Tab", "Indent"},                  {"Esc", "Transfer or exit"},
+        {"Shift+Space", "Hangul / English"},
         {"Ctrl+J", "Spelling suggestions"},   // last: only builds with spellcheck show it
     };
     const int kN = sizeof(kKeys) / sizeof(kKeys[0]) - (spellsvc::available() ? 0 : 1);

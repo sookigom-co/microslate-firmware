@@ -391,6 +391,8 @@ void enterDeepSleep(SleepReason reason) {
   DBG_PRINTF("Entering deep sleep (%s)...\n",
              reason == SleepReason::POWER_LONGPRESS ? "power button" : "idle timeout");
   light::off();
+  inputHangulSettle(true);
+  uiprefs::saveIfChanged();
 
   // The sleep screen goes up at once, so a hold on the power button answers straight away; the device only looks
   // asleep while it finishes below. Save the open note first so the push has something to send.
@@ -928,6 +930,7 @@ void loop() {
     updateScreen();
   }
 
+  inputHangulSettle(false);
   uiprefs::saveIfChanged();   // NVS and the SD copy, only after a change
 
   // Check for idle timeout (skip while WiFi sync is active). Text the card does not hold (card gone, or a save that

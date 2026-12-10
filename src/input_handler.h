@@ -7,6 +7,13 @@ void enqueueKeyEvent(uint8_t keyCode, uint8_t modifiers, bool pressed);
 int processAllInput();
 char hidToAscii(uint8_t hid, uint8_t modifiers);
 
+// Hangul mode (한/영, Shift+Space, Ctrl+Space, a lone Right Alt / Right GUI tap) in the editor and its find field.
+bool inputHangulMode();
+bool inputHangulModeStored();          // the value to save: it follows the mode 5 s after the last switch
+void inputSetHangulMode(bool on);      // the saved value, at start
+void inputHangulSettle(bool now);      // from the loop; now = before sleep
+bool inputHangulPreeditInEditor();     // the character before the editor cursor is a syllable being composed
+
 // The SD card is gone and the open note has unsaved text: the editor shows a full-screen warning instead of leaving.
 // 1 = after Esc, Exit, Transfer or a short power press; 2 = after a power-button hold (a second hold turns the device
 // off anyway); 3 = after the 5 s Back hold (a second hold restarts anyway).

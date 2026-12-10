@@ -60,6 +60,7 @@ static hidcore::ReportMap reportMaps[2];
 static volatile int activeMap = 0;
 static volatile int8_t inputReportIndex[MAX_INPUT_HANDLES];  // into reportMaps[activeMap], -1 = legacy
 static hidcore::KeyState keyStates[MAX_INPUT_HANDLES];
+static hidcore::ModTap modTaps[MAX_INPUT_HANDLES];   // a lone Right Alt / Right GUI tap switches Hangul input
 static uint8_t routeIds[MAX_INPUT_HANDLES];
 static uint8_t routeMap[MAX_REPORT_MAP];   // raw map behind the routes, saved to NVS
 static size_t routeMapLen = 0;
@@ -251,6 +252,11 @@ static void processKeyboardReport(int slot, uint16_t handle, const uint8_t* pDat
       ? hidcore::decodeReport(reportMaps[activeMap].reports[ri], pData, length, keyStates[slot], ev, 2 * hidcore::kMaxKeys)
       : hidcore::decodeLegacy(pData, length, keyStates[slot], ev, 2 * hidcore::kMaxKeys);
   heldModifiers = keyStates[slot].mods;   // a modifier-only change gives no event; key repeat reads this
+  if ((ri < 0 || reportMaps[activeMap].reports[ri].kind == hidcore::ReportKind::Keyboard) &&
+      modTaps[slot].onReport(keyStates[slot].mods, keyStates[slot].keyCount > 0)) {
+    enqueueKeyEvent(HID_KEY_RIGHT_MOD_TAP, 0, true);
+    enqueueKeyEvent(HID_KEY_RIGHT_MOD_TAP, 0, false);
+  }
   if (n == 0) return;
 
 #ifndef RELEASE_BUILD
@@ -337,6 +343,7 @@ static void setRoutes(const uint16_t* handles, const uint8_t* ids, int count, co
     routeIds[i] = ids[i];
     inputReportIndex[i] = (parsed && ids[i] != LEGACY_REPORT_ID) ? (int8_t)reportMaps[activeMap].find(ids[i]) : -1;
     memset(&keyStates[i], 0, sizeof(keyStates[i]));
+    modTaps[i].reset();
   }
   routeMapLen = parsed ? mapLen : 0;
   if (routeMapLen) memcpy(routeMap, map, routeMapLen);
@@ -346,6 +353,7 @@ static void setRoutes(const uint16_t* handles, const uint8_t* ids, int count, co
 static void clearRoutes() {
   inputHandleCount = 0;
   memset(keyStates, 0, sizeof(keyStates));
+  for (auto& t : modTaps) t.reset();
 }
 
 // --- Background scan for stored keyboards ---

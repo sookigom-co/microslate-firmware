@@ -308,4 +308,22 @@ uint8_t KeyRepeat::tick(uint32_t now, uint8_t mods, bool screenShown) {
   return key_;
 }
 
+// --- ModTap ---
+
+bool ModTap::onReport(uint8_t mods, bool anyKey) {
+  static constexpr uint8_t kRightAlt = 0x40, kRightGui = 0x80;
+  const uint8_t pressed = uint8_t(mods & ~prev_);
+  bool tapped = false;
+  if (pressed) {
+    armed_ = (mods == pressed && !anyKey && (pressed == kRightAlt || pressed == kRightGui)) ? pressed : 0;
+  } else if (anyKey) {
+    armed_ = 0;
+  } else if (armed_ && !(mods & armed_)) {
+    tapped = mods == 0;
+    armed_ = 0;
+  }
+  prev_ = mods;
+  return tapped;
+}
+
 }  // namespace hidcore

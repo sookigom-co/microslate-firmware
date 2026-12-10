@@ -317,8 +317,39 @@ static void testKeyRepeatPacing() {
   CHECK(r.tick(3500, 0, true) == A && r.tick(3570, 0, false) == 0);
 }
 
+// Right Alt or Right GUI alone, pressed and released, is a tap; anything else in between cancels it.
+static void testModTap() {
+  ModTap t;
+  CHECK(!t.onReport(0x40, false) && t.onReport(0, false));    // Right Alt tap
+  CHECK(!t.onReport(0x80, false) && t.onReport(0, false));    // Right GUI tap
+  CHECK(!t.onReport(0x04, false) && !t.onReport(0, false));   // Left Alt: no
+  CHECK(!t.onReport(0x08, false) && !t.onReport(0, false));   // Left GUI: no
+  // AltGr chord: a key while Right Alt is down.
+  CHECK(!t.onReport(0x40, false) && !t.onReport(0x40, true) && !t.onReport(0x40, false) && !t.onReport(0, false));
+  // Another modifier joins, in either order.
+  CHECK(!t.onReport(0x40, false) && !t.onReport(0x42, false) && !t.onReport(0x40, false) && !t.onReport(0, false));
+  CHECK(!t.onReport(0x02, false) && !t.onReport(0x42, false) && !t.onReport(0x02, false) && !t.onReport(0, false));
+  // Right Alt released while Shift is still down.
+  CHECK(!t.onReport(0x40, false) && !t.onReport(0x42, false) && !t.onReport(0x02, false) && !t.onReport(0, false));
+  // Both right modifiers at once.
+  CHECK(!t.onReport(0xC0, false) && !t.onReport(0, false));
+  // Pressed with a key already held.
+  CHECK(!t.onReport(0x40, true) && !t.onReport(0, false));
+  // Repeated reports with the same state keep the tap.
+  CHECK(!t.onReport(0x40, false) && !t.onReport(0x40, false) && t.onReport(0, false));
+  // A key pressed and released during the hold still cancels.
+  CHECK(!t.onReport(0x80, false) && !t.onReport(0x80, true) && !t.onReport(0x80, false) && !t.onReport(0, false));
+  // A reset (the keyboard went away) forgets a tap in progress.
+  CHECK(!t.onReport(0x40, false));
+  t.reset();
+  CHECK(!t.onReport(0, false));
+  // Two taps in a row.
+  CHECK(!t.onReport(0x40, false) && t.onReport(0, false) && !t.onReport(0x40, false) && t.onReport(0, false));
+}
+
 int main() {
   testKeyRepeat();
+  testModTap();
   testKeyRepeatPacing();
   testKeysToGo2();
   testMxKeysMini();

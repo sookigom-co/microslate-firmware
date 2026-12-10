@@ -201,6 +201,10 @@ static constexpr uint8_t HID_KEY_TAB0       = 0xF4;
 static constexpr uint8_t HID_KEY_EDITOR_MENU = 0xF9;
 // Pseudo key for a press and hold on the highlighted row of the notes list: select notes for deleting.
 static constexpr uint8_t HID_KEY_ROW_HOLD   = 0xFA;
+// Pseudo key for a lone tap of Right Alt or Right GUI (hidcore::ModTap): switches Hangul input.
+static constexpr uint8_t HID_KEY_RIGHT_MOD_TAP = 0xFB;
+// 한/영 on Korean keyboards (HID Keyboard LANG1).
+static constexpr uint8_t HID_KEY_LANG1      = 0x90;
 static constexpr uint8_t HID_KEY_BACKSPACE  = 0x2A;
 static constexpr uint8_t HID_KEY_TAB        = 0x2B;
 static constexpr uint8_t HID_KEY_SPACE      = 0x2C;

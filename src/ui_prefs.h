@@ -1,6 +1,6 @@
 #pragma once
 // The UI settings: orientation, dark mode, writing mode, font size, word count, new-note type, spellcheck,
-// autocorrect and keyboard layout. Kept in NVS ("ui_prefs") and copied to /.config/microslate/ui_prefs.json on the SD
+// autocorrect, keyboard layout and Hangul mode. Kept in NVS ("ui_prefs") and copied to /.config/microslate/ui_prefs.json on the SD
 // card, so they come back after a flash that erased NVS.
 
 namespace uiprefs {
