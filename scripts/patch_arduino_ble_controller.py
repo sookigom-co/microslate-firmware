@@ -1,9 +1,4 @@
-"""Match the C3 controller archive to the rebuilt SDK's flash-only setting.
-
-Taken from CrossPoint Korean (scripts/patch_arduino_ble_controller.py). PioArduino 55.03.311 keeps the packaged
--lbtdm_app linker list after a custom SDK rebuild, but ESP-IDF uses libbtdm_app_flash.a for this setting. Mixing
-the flash-only header with the other archive makes controller init fail.
-"""
+"""Links the C3 flash-only BLE controller archive (libbtdm_app_flash.a) when the rebuilt SDK asks for it."""
 from pathlib import Path
 
 
