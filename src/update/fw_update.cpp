@@ -4,6 +4,7 @@
 #include "readers.h"
 #include "update_rules.h"
 #include "../config.h"
+#include "../i18n.h"
 #include "../wifi_sync.h"
 #include "../sync/cloud_service.h"
 #include "../sync/device_cloud.h"
@@ -248,7 +249,7 @@ void open() {
   currentState = UIState::FW_UPDATE;
   screenDirty = true;
   if (!supported()) {
-    setMessage("Updates for this device come with a later release.");
+    setMessage(tr(StrId::UPDATES_LATER));
     g_phase.store(Phase::UpToDate);
     return;
   }

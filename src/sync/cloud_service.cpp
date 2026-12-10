@@ -3,6 +3,7 @@
 
 #include "../config.h"
 #include "../file_manager.h"
+#include "../i18n.h"
 #include "../input_handler.h"
 #include "../wall_clock.h"
 #include "../wifi_sync.h"
@@ -142,6 +143,7 @@ bool syncWorking() {
 
 void listMessage(const char* fmt, const char* name) {
   snprintf(g_listMsg, sizeof(g_listMsg), fmt, name);
+  utf8TrimTail(g_listMsg);
   g_listMsgUntil = millis() + kListMsgMs;
 }
 
@@ -252,7 +254,7 @@ void failBeforeStart(const char* msg, SyncEngine::Error e) {
   g_lastError = e;
   snprintf(g_lastMessage, sizeof(g_lastMessage), "%s", msg);
   snprintf(g_lastSummary, sizeof(g_lastSummary), "%s", msg);
-  if (g_job == Job::Sync) listMessage("Not synced: %s", msg);
+  if (g_job == Job::Sync) listMessage(tr(StrId::NOT_SYNCED_FMT), msg);
   g_job = Job::None;
   g_phase = Phase::Idle;
   if (g_holdActive) g_holdRunDone = true;
@@ -273,7 +275,7 @@ bool startJob(Job j) {
     dirty();
     return true;
   }
-  failBeforeStart("No saved Wi-Fi network", SyncEngine::Error::Network);
+  failBeforeStart(tr(StrId::NO_SAVED_WIFI), SyncEngine::Error::Network);
   return true;
 }
 
@@ -298,11 +300,12 @@ void onEngineDone() {
       saveAccount(st.account.c_str());
       g_signedCache = true;
       g_lastFailed = false;
-      snprintf(g_lastSummary, sizeof(g_lastSummary), "Connected");
+      snprintf(g_lastSummary, sizeof(g_lastSummary), "%s", tr(StrId::CONNECTED));
     } else {
       g_lastFailed = true;
       g_lastError = res.error;
       snprintf(g_lastMessage, sizeof(g_lastMessage), "%s", res.message.c_str());
+      utf8TrimTail(g_lastMessage);
     }
     g_engine->acknowledge();
     g_job = Job::None;
@@ -318,20 +321,24 @@ void onEngineDone() {
   g_lastError = res.error;
   if (ok) {
     snprintf(g_lastSummary, sizeof(g_lastSummary), "%s", res.summary().c_str());
+    utf8TrimTail(g_lastSummary);
     if (!res.message.empty()) snprintf(g_lastMessage, sizeof(g_lastMessage), "%s", res.message.c_str());
+    utf8TrimTail(g_lastMessage);
     g_lastEpoch = g_clock->epochNow();
     saveLast();
     if (res.downloaded || res.deletedLocal || res.conflicts) refreshFileListKeepingSelection();   // notes changed on the card
-    listMessage("%s synced", pname());
+    listMessage(tr(StrId::CLOUD_SYNCED_FMT), pname());
   } else {
     snprintf(g_lastMessage, sizeof(g_lastMessage), "%s", res.message.c_str());
+    utf8TrimTail(g_lastMessage);
     snprintf(g_lastSummary, sizeof(g_lastSummary), "%s", res.message.c_str());
+    utf8TrimTail(g_lastSummary);
     if (res.error == SyncEngine::Error::SignInExpired || res.error == SyncEngine::Error::NotSignedIn)
       g_signedCache = false;
     // The edit this run was to push may not have reached the cloud: still owed, so the next pause tries again and
     // the backup-overdue timer keeps counting.
     if (g_runHadWrites) g_writeDirty = true;
-    listMessage("%s not synced", pname());
+    listMessage(tr(StrId::CLOUD_NOT_SYNCED_FMT), pname());
   }
   g_engine->acknowledge();
   g_job = Job::None;
@@ -343,11 +350,11 @@ void onEngineDone() {
 
 const char* errorName() {
   switch (g_lastError) {
-    case SyncEngine::Error::Network: return "No connection";
-    case SyncEngine::Error::SignInExpired: return "Sign-in expired, reconnect";
+    case SyncEngine::Error::Network: return tr(StrId::ERR_NO_CONNECTION);
+    case SyncEngine::Error::SignInExpired: return tr(StrId::ERR_SIGN_IN_EXPIRED);
     case SyncEngine::Error::Busy: {
       static char busy[48];
-      snprintf(busy, sizeof(busy), "%s is busy", pname());
+      snprintf(busy, sizeof(busy), tr(StrId::ERR_BUSY_FMT), pname());
       return busy;
     }
     default: return g_lastMessage;
@@ -355,7 +362,7 @@ const char* errorName() {
 }
 
 void fmtTime(uint32_t epoch, char* out, size_t n) {
-  if (!epoch) { snprintf(out, n, "never"); return; }
+  if (!epoch) { snprintf(out, n, "%s", tr(StrId::NEVER)); return; }
   time_t t = (time_t)epoch;
   struct tm tmv;
   gmtime_r(&t, &tmv);
@@ -482,7 +489,7 @@ void loop() {
         g_phaseStart = now;
         memdiag::stage("clock check");
       }
-      else if (q == QuickWifi::Failed) failBeforeStart("No Wi-Fi", SyncEngine::Error::Network);
+      else if (q == QuickWifi::Failed) failBeforeStart(tr(StrId::NO_WIFI), SyncEngine::Error::Network);
       break;
     }
 
@@ -490,7 +497,7 @@ void loop() {
       // The clock's time-server lookup goes first (wall_clock.h), also when the time is known already.
       wallclock::requestNetTime();
       if (wallclock::netTurn() && g_clock->epochNow() > 0) { startEngine(); break; }
-      if (now - g_phaseStart > kTimeWaitMs) failBeforeStart("Date not set", SyncEngine::Error::Network);
+      if (now - g_phaseStart > kTimeWaitMs) failBeforeStart(tr(StrId::DATE_NOT_SET), SyncEngine::Error::Network);
       break;
 
     case Phase::Running:
@@ -512,10 +519,12 @@ void loop() {
       g_holdActive = false;
       g_engine->prioritize("");
       if (g_holdRunDone && g_lastFailed) {
-        snprintf(g_holdText, sizeof(g_holdText), "Could not reach %s, opening the saved copy", pname());
+        snprintf(g_holdText, sizeof(g_holdText), tr(StrId::HOLD_UNREACHABLE_FMT), pname());
+        utf8TrimTail(g_holdText);
         g_holdMsgUntil = now + 1500;
       } else if (!g_holdRunDone && !settled) {
-        snprintf(g_holdText, sizeof(g_holdText), "%s is slow, opening the saved copy", pname());
+        snprintf(g_holdText, sizeof(g_holdText), tr(StrId::HOLD_SLOW_FMT), pname());
+        utf8TrimTail(g_holdText);
         g_holdMsgUntil = now + 1500;
       } else {
         g_holdNoteReady = true;
@@ -580,7 +589,7 @@ const char* listStatus() {
   static char buf[48];
   if (!g_inited || !g_signedCache) return "";
   if (syncWorking()) {
-    snprintf(buf, sizeof(buf), "%s syncing", pname());
+    snprintf(buf, sizeof(buf), tr(StrId::CLOUD_SYNCING_FMT), pname());
     return buf;
   }
   if (g_listMsgUntil && (int32_t)(millis() - g_listMsgUntil) < 0) return g_listMsg;
@@ -592,7 +601,7 @@ bool holdNoteOpen(const char* file) {
   snprintf(g_holdNote, sizeof(g_holdNote), "%s", file);
   g_holdNoteReady = false;
   g_engine->prioritize(file);
-  snprintf(g_holdText, sizeof(g_holdText), "Syncing with %s...", pname());
+  snprintf(g_holdText, sizeof(g_holdText), tr(StrId::SYNCING_WITH_FMT), pname());
   g_holdRunDone = false;
   g_holdActive = true;
   g_holdDeadline = millis() + kBrowseHoldMs;
@@ -683,7 +692,7 @@ static void cancelWork() {
   g_job = Job::None;
   g_phase = Phase::Idle;
   g_lastFailed = false;
-  snprintf(g_lastSummary, sizeof(g_lastSummary), "Cancelled");
+  snprintf(g_lastSummary, sizeof(g_lastSummary), "%s", tr(StrId::CANCELLED));
   dirty();
 }
 
@@ -891,23 +900,25 @@ const ScreenModel& screenModel() {
   m = ScreenModel();
   snprintf(m.title, sizeof(m.title), "%s", pname());
   auto line = [&](const char* fmt, auto... args) {
-    if (m.lineCount < 9) snprintf(m.lines[m.lineCount++], sizeof(m.lines[0]), fmt, args...);
+    if (m.lineCount >= 9) return;
+    snprintf(m.lines[m.lineCount], sizeof(m.lines[0]), fmt, args...);
+    utf8TrimTail(m.lines[m.lineCount++]);
   };
   const bool several = g_providerCount > 1;
 
   if (g_confirmSignOut >= 0) {
     const char* who = g_bundles[g_confirmSignOut].provider->name();
-    snprintf(m.title, sizeof(m.title), "Sign out?");
-    line("Sign out of %s on this device?", who);
-    line("Your notes stay on this device and in");
-    line("the cloud. You can sign in again later.");
-    line("%s", kClassicUi ? "Select signs out, Back cancels." : "Y signs out, Esc cancels.");
+    snprintf(m.title, sizeof(m.title), "%s", tr(StrId::SIGN_OUT_Q));
+    line(tr(StrId::SIGN_OUT_OF_FMT), who);
+    line("%s", tr(StrId::SIGN_OUT_NOTES_1));
+    line("%s", tr(StrId::SIGN_OUT_NOTES_2));
+    line("%s", kClassicUi ? tr(StrId::SIGN_OUT_KEYS) : "Y signs out, Esc cancels.");
     m.bar[0] = "Cancel";
     m.bar[3] = "Sign out";
     return m;
   }
   if (g_listMode) {
-    snprintf(m.title, sizeof(m.title), "Cloud storage");
+    snprintf(m.title, sizeof(m.title), "%s", tr(StrId::CLOUD_STORAGE));
     fillRows(m);
     m.bar[0] = "Back";
     if (providerSigned(g_listSel)) m.bar[2] = "Sign out";
@@ -918,42 +929,44 @@ const ScreenModel& screenModel() {
   const bool connecting = g_phase == Phase::Connecting || g_phase == Phase::TimeWait;
 
   if (st.phase == SyncEngine::Phase::WaitingForUser && st.needsCode) {
-    snprintf(m.title, sizeof(m.title), "Connect %s", pname());
+    snprintf(m.title, sizeof(m.title), tr(StrId::CONNECT_CLOUD_FMT), pname());
     m.codeEntry = true;
     m.codeBox = !st.relay;
     snprintf(m.qrText, sizeof(m.qrText), "%s", st.verifyUri.c_str());
     snprintf(m.codeInput, sizeof(m.codeInput), "%s", g_codeBuf);
-    if (st.submitting) snprintf(m.codeNote, sizeof(m.codeNote), st.relay ? "Approved, connecting..." : "Checking...");
+    m.codeChecking = st.submitting && !st.relay;
+    if (st.submitting) snprintf(m.codeNote, sizeof(m.codeNote), "%s", tr(st.relay ? StrId::CODE_APPROVED : StrId::CODE_CHECKING));
     else snprintf(m.codeNote, sizeof(m.codeNote), "%s", st.codeError.c_str());
-    line("1. Scan this with your phone camera");
-    line("2. Sign in and approve MicroSlate");
+    utf8TrimTail(m.codeNote);
+    line("%s", tr(StrId::QR_STEP_1));
+    line("%s", tr(StrId::QR_STEP_2));
     if (st.relay) {
-      line("3. Waiting for your approval...");
-      line("Time left: %u:%02u", (unsigned)(st.codeSecondsLeft / 60), (unsigned)(st.codeSecondsLeft % 60));
+      line("%s", tr(StrId::QR_STEP_3_WAIT));
+      line(tr(StrId::TIME_LEFT_FMT), (unsigned)(st.codeSecondsLeft / 60), (unsigned)(st.codeSecondsLeft % 60));
       m.bar[0] = "Cancel";
       m.bar[1] = "Type code";
       if (several) m.bar[3] = "Switch cloud";
       return m;
     }
-    line("3. Type the code %s shows you:", pname());
-    line("%d typed   -   %u:%02u left", g_codeLen, (unsigned)(st.codeSecondsLeft / 60), (unsigned)(st.codeSecondsLeft % 60));
+    line(tr(StrId::QR_STEP_3_CODE_FMT), pname());
+    line(tr(StrId::CODE_TYPED_FMT), g_codeLen, (unsigned)(st.codeSecondsLeft / 60), (unsigned)(st.codeSecondsLeft % 60));
     m.bar[0] = "Cancel";
     m.bar[1] = "Connect";
     if (several) m.bar[3] = "Switch cloud";
     return m;
   }
   if (st.phase == SyncEngine::Phase::WaitingForUser || st.phase == SyncEngine::Phase::RequestingCode) {
-    snprintf(m.title, sizeof(m.title), "Connect %s", pname());
-    if (st.phase == SyncEngine::Phase::RequestingCode) { line("Contacting %s...", pname()); }
+    snprintf(m.title, sizeof(m.title), tr(StrId::CONNECT_CLOUD_FMT), pname());
+    if (st.phase == SyncEngine::Phase::RequestingCode) { line(tr(StrId::CONTACTING_FMT), pname()); }
     else {
-      line("1. On your phone or computer go to");
+      line("%s", tr(StrId::DEVICE_STEP_1));
       line("%s", st.verifyUri.c_str());
-      line("2. Enter this code:");
+      line("%s", tr(StrId::DEVICE_STEP_2));
       line("%s", st.userCode.c_str());
       m.bigLine = true;
       m.bigIndex = m.lineCount - 1;
-      line("3. Sign in and approve MicroSlate");
-      line("Time left: %u:%02u", (unsigned)(st.codeSecondsLeft / 60), (unsigned)(st.codeSecondsLeft % 60));
+      line("%s", tr(StrId::DEVICE_STEP_3));
+      line(tr(StrId::TIME_LEFT_FMT), (unsigned)(st.codeSecondsLeft / 60), (unsigned)(st.codeSecondsLeft % 60));
     }
     m.bar[0] = "Cancel";
     if (several) m.bar[3] = "Switch cloud";
@@ -961,7 +974,7 @@ const ScreenModel& screenModel() {
   }
 
   if (connecting) {
-    line("Connecting to Wi-Fi...");
+    line("%s", tr(StrId::CONNECTING_WIFI));
     m.bar[0] = "Cancel";
     if (several) m.bar[3] = "Switch cloud";
     return m;
@@ -969,14 +982,14 @@ const ScreenModel& screenModel() {
 
   if (st.phase == SyncEngine::Phase::Refreshing || st.phase == SyncEngine::Phase::Listing ||
       st.phase == SyncEngine::Phase::Scanning || st.phase == SyncEngine::Phase::Executing) {
-    snprintf(m.title, sizeof(m.title), "Syncing");
+    snprintf(m.title, sizeof(m.title), "%s", tr(StrId::SYNCING));
     if (st.phase == SyncEngine::Phase::Executing && st.total > 0) {
-      line("Transferring %d of %d", st.done + 1, st.total);
+      line(tr(StrId::TRANSFERRING_FMT), st.done + 1, st.total);
       if (!st.current.empty()) line("%s", st.current.c_str());
     } else if (st.phase == SyncEngine::Phase::Scanning) {
-      line("Checking your notes...");
+      line("%s", tr(StrId::CHECKING_NOTES));
     } else {
-      line("Checking %s...", pname());
+      line(tr(StrId::CHECKING_CLOUD_FMT), pname());
     }
     m.bar[0] = "Cancel";
     if (several) m.bar[3] = "Switch cloud";
@@ -984,9 +997,9 @@ const ScreenModel& screenModel() {
   }
 
   if (!g_signedCache) {
-    line("Not connected to %s.", pname());
-    line("Connect to keep your notes in sync with");
-    line("%s on your phone and computer.", pname());
+    line(tr(StrId::NOT_CONNECTED_TO_FMT), pname());
+    line("%s", tr(StrId::CONNECT_TO_SYNC_1));
+    line(tr(StrId::CONNECT_TO_SYNC_2_FMT), pname());
     if (g_lastFailed && g_lastMessage[0]) line("%s", errorName());
     m.bar[0] = "Back";
     m.bar[1] = "Connect";
@@ -994,11 +1007,12 @@ const ScreenModel& screenModel() {
     return m;
   }
 
-  line("Connected%s%s", g_account[0] ? " as " : "", g_account);
+  if (g_account[0]) line(tr(StrId::CONNECTED_AS_FMT), g_account);
+  else line("%s", tr(StrId::CONNECTED));
   char when[24];
   fmtTime(g_lastEpoch, when, sizeof(when));
-  if (g_lastFailed) line("Last sync failed: %s", errorName());
-  else if (g_lastSummary[0]) line("Last sync %s", when);
+  if (g_lastFailed) line(tr(StrId::LAST_SYNC_FAILED_FMT), errorName());
+  else if (g_lastSummary[0]) line(tr(StrId::LAST_SYNC_FMT), when);
   if (!g_lastFailed && g_lastSummary[0]) {
     // One screen line per summary line ("2 conflicts (kept both)" / "This device's copies end in _sticky").
     char part[sizeof(g_lastSummary)];
@@ -1012,8 +1026,8 @@ const ScreenModel& screenModel() {
   }
   const bool all = g_settings.autoPause && g_settings.autoClose && g_settings.autoBrowse;
   const bool none = !g_settings.autoPause && !g_settings.autoClose && !g_settings.autoBrowse;
-  if (all && g_settings.writeMinutes) line("Auto-sync: on, and every %u min while writing", (unsigned)g_settings.writeMinutes);
-  else line("Auto-sync: %s", all ? "on (pause, close, browse)" : none ? "off" : "partly on");
+  if (all && g_settings.writeMinutes) line(tr(StrId::AUTO_SYNC_EVERY_FMT), (unsigned)g_settings.writeMinutes);
+  else line("%s", tr(all ? StrId::AUTO_SYNC_ON : none ? StrId::AUTO_SYNC_OFF : StrId::AUTO_SYNC_PARTLY));
   m.bar[0] = "Back";
   m.bar[1] = "Sync now";
   static char autoLabel[16];
@@ -1022,7 +1036,7 @@ const ScreenModel& screenModel() {
   else snprintf(autoLabel, sizeof(autoLabel), "Auto: on");
   m.bar[2] = autoLabel;
   m.bar[3] = several ? "Switch cloud" : "Sign out";
-  if (kClassicUi) line(several ? "Keys: A auto-sync, C switch cloud, O sign out" : "Keys: A auto-sync, O sign out");
+  if (kClassicUi) line("%s", tr(several ? StrId::CLOUD_KEYS_SEVERAL : StrId::CLOUD_KEYS_ONE));
   return m;
 }
 

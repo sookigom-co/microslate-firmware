@@ -33,7 +33,7 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(HINT_SELECT_ANY_FMT, "Select: %s    Any other key: %s", "선택: %s    다른 키: %s") \
   X(HINT_BACK_EXIT,      "Back: Exit",      "뒤로: 나가기") \
   X(HINT_SELECT_EXIT_FMT, "Select: %s    Back: Exit", "선택: %s    뒤로: 나가기") \
-  X(HINT_SELECT_DOWN_EXIT_FMT, "Select: %s   Down: %s   Back: Exit", "선택: %s   아래: %s   뒤로: 나가기") \
+  X(HINT_SELECT_DOWN_EXIT_FMT, "Select: %s   Down: %s   Back: Exit", "선택: %s  아래: %s  뒤로: 나가기") \
   /* main menu */ \
   X(KB_CONNECTED,        "KB Connected",    "키보드 연결됨") \
   X(KB_DISCONNECTED,     "KB Disconnected", "키보드 연결 안 됨") \
@@ -224,13 +224,13 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(SAVE_PASSWORD,       "Save this password?", "이 비밀번호를 저장할까요?") \
   X(SAVED_PW_FAILED,     "Saved password failed", "저장된 비밀번호로 연결 실패") \
   X(FORGET_PASSWORD,     "Forget the saved password?", "저장된 비밀번호를 삭제할까요?") \
-  X(WIFI_LIST_UNREADABLE, "The SD card's Wi-Fi list can't be read.", "SD 카드의 Wi-Fi 목록을 읽을 수 없습니다.") \
+  X(WIFI_LIST_UNREADABLE, "The SD card's Wi-Fi list can't be read.", "SD 카드 Wi-Fi 목록을 읽을 수 없습니다.") \
   X(WIFI_LIST_FULL,      "8 networks are saved. Forget one in Settings.", "8개 저장됨. 설정에서 하나를 삭제하세요.") \
   X(WIFI_TOO_LONG,       "The name or password is too long.", "이름이나 비밀번호가 너무 깁니다.") \
   X(WIFI_SD_FAILED,      "The SD card did not take the change.", "SD 카드에 저장하지 못했습니다.") \
   /* cloud sync screen */ \
   X(SIGN_OUT_Q,          "Sign out?",       "로그아웃할까요?") \
-  X(SIGN_OUT_OF_FMT,     "Sign out of %s on this device?", "이 기기에서 %s 로그아웃할까요?") \
+  X(SIGN_OUT_OF_FMT,     "Sign out of %s on this device?", "%s에서 로그아웃할까요?") \
   X(SIGN_OUT_NOTES_1,    "Your notes stay on this device and in", "노트는 이 기기와 클라우드에 남습니다.") \
   X(SIGN_OUT_NOTES_2,    "the cloud. You can sign in again later.", "나중에 다시 로그인할 수 있습니다.") \
   X(SIGN_OUT_KEYS,       "Select signs out, Back cancels.", "선택: 로그아웃   뒤로: 취소") \
@@ -256,7 +256,7 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(CONNECT_TO_SYNC_1,   "Connect to keep your notes in sync with", "연결하면 휴대폰과 컴퓨터의") \
   X(CONNECT_TO_SYNC_2_FMT, "%s on your phone and computer.", "%s와 노트가 동기화됩니다.") \
   X(CONNECTED_AS_FMT,    "Connected as %s", "연결됨: %s") \
-  X(LAST_SYNC_FAILED_FMT, "Last sync failed: %s", "마지막 동기화 실패: %s") \
+  X(LAST_SYNC_FAILED_FMT, "Last sync failed: %s", "동기화 실패: %s") \
   X(LAST_SYNC_FMT,       "Last sync %s",    "마지막 동기화 %s") \
   X(NEVER,               "never",           "없음") \
   X(AUTO_SYNC_EVERY_FMT, "Auto-sync: on, and every %u min while writing", "자동 동기화: 켬, 쓰는 중 %u분마다") \
@@ -266,23 +266,22 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(CLOUD_KEYS_SEVERAL,  "Keys: A auto-sync, C switch cloud, O sign out", "A: 자동 동기화  C: 클라우드  O: 로그아웃") \
   X(CLOUD_KEYS_ONE,      "Keys: A auto-sync, O sign out", "A: 자동 동기화  O: 로그아웃") \
   X(ERR_NO_CONNECTION,   "No connection",   "연결 없음") \
-  X(ERR_SIGN_IN_EXPIRED, "Sign-in expired, reconnect", "로그인 만료, 다시 연결하세요") \
+  X(ERR_SIGN_IN_EXPIRED, "Sign-in expired, reconnect", "로그인 만료, 다시 연결") \
   X(ERR_BUSY_FMT,        "%s is busy",      "%s 서버가 바쁩니다") \
   X(CLOUD_SYNCED_FMT,    "%s synced",       "%s 동기화됨") \
   X(CLOUD_NOT_SYNCED_FMT, "%s not synced",  "%s 동기화 안 됨") \
   X(NOT_SYNCED_FMT,      "Not synced: %s",  "동기화 안 됨: %s") \
-  X(CHECKING_THE_CLOUD,  "Checking the cloud...", "클라우드 확인 중...") \
-  X(HOLD_UNREACHABLE_FMT, "Could not reach %s, opening the saved copy", "%s 연결 실패, 저장된 사본을 엽니다") \
-  X(HOLD_SLOW_FMT,       "%s is slow, opening the saved copy", "%s 응답이 느려 저장된 사본을 엽니다") \
+  X(HOLD_UNREACHABLE_FMT, "Could not reach %s, opening the saved copy", "%s 연결 실패, 저장본을 엽니다") \
+  X(HOLD_SLOW_FMT,       "%s is slow, opening the saved copy", "%s 응답 느림, 저장본을 엽니다") \
   X(SYNCING_WITH_FMT,    "Syncing with %s...", "%s와 동기화 중...") \
   X(NO_SAVED_WIFI,       "No saved Wi-Fi network", "저장된 Wi-Fi 없음") \
-  X(DATE_NOT_SET,        "Date not set",    "날짜가 설정되지 않음") \
+  X(DATE_NOT_SET,        "Date not set",    "날짜 미설정") \
   X(CANCELLED,           "Cancelled",       "취소됨") \
   /* sync engine messages */ \
   X(SYNC_NETWORK_BUSY,   "Network is busy", "네트워크가 바쁩니다") \
   X(SYNC_NOT_SIGNED_IN,  "Not signed in",   "로그인 안 됨") \
   X(SYNC_NO_CONNECTION_TO_FMT, "No connection to %s", "%s에 연결할 수 없습니다") \
-  X(SYNC_BUSY_LATER_FMT, "%s is busy, try again later", "%s 서버가 바쁩니다. 나중에 다시 하세요") \
+  X(SYNC_BUSY_LATER_FMT, "%s is busy, try again later", "%s 서버 바쁨, 나중에 하세요") \
   X(SYNC_SAVE_SIGN_IN,   "Could not save sign-in", "로그인 정보를 저장하지 못했습니다") \
   X(SYNC_CLOUD_FULL,     "Cloud is full",   "클라우드가 가득 찼습니다") \
   X(SYNC_HTTP_FMT,       "%s (HTTP %d)",    "%s (HTTP %d)") \
@@ -296,7 +295,7 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(SYNC_NO_TOKEN,       "Sign-in gave no refresh token", "로그인 응답에 토큰이 없습니다") \
   X(SYNC_CODE_UNREACHABLE_FMT, "Could not reach %s. Try again.", "%s 연결 실패") \
   X(SYNC_CODE_REFUSED_FMT, "%s did not accept that. Type a code instead.", "%s 거부. 코드를 입력하세요") \
-  X(SYNC_CODE_WRONG,     "That code did not work. Check it and try again.", "코드가 틀렸습니다") \
+  X(SYNC_CODE_WRONG,     "That code did not work. Check it and try again.", "틀린 코드") \
   X(SYNC_SIGNED_IN,      "Signed in",       "로그인됨") \
   X(SYNC_SIGNED_IN_AS_FMT, "Signed in as %s", "로그인됨: %s") \
   X(SYNC_NO_ANSWER_FMT,  "No answer from %s", "%s 응답 없음") \
@@ -306,7 +305,7 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(SYNC_BAD_PAGING,     "Unexpected paging link", "알 수 없는 목록 링크") \
   X(SYNC_TOO_MANY_FILES, "Too many files in the cloud folder", "클라우드 폴더에 파일이 너무 많습니다") \
   X(SYNC_READ_NOTES,     "Could not read the notes folder", "노트 폴더를 읽지 못했습니다") \
-  X(SYNC_MASS_DELETE,    "Many notes look deleted; nothing was removed", "지워진 노트가 많아 아무것도 지우지 않았습니다") \
+  X(SYNC_MASS_DELETE,    "Many notes look deleted; nothing was removed", "지운 노트가 많아 보여 지우지 않았습니다") \
   X(SYNC_LOST_FMT,       "Lost the connection to %s", "%s 연결이 끊겼습니다") \
   X(SYNC_TRASH_FMT,      "Could not move %s to the trash", "%s: 휴지통으로 옮기지 못했습니다") \
   X(SYNC_REMOVE_FMT,     "Could not remove %s from the cloud (HTTP %d)", "%s: 클라우드에서 지우지 못했습니다 (HTTP %d)") \
@@ -343,8 +342,8 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(NO_SAVED_WIFI_NEAR,  "No saved Wi-Fi network is in range.", "주변에 저장된 Wi-Fi가 없습니다.") \
   X(HOTSPOT_LINE_1,      "Start a hotspot: the MicroSlate makes its own Wi-Fi", "핫스팟을 켜면 MicroSlate가 직접") \
   X(HOTSPOT_LINE_2,      "for your phone or computer.", "휴대폰이나 컴퓨터용 Wi-Fi를 만듭니다.") \
-  X(OR_ADD_NETWORK,      "Or add your network in Wi-Fi settings.", "또는 Wi-Fi 설정에서 네트워크를 추가하세요.") \
-  X(START_HOTSPOT,       "Start hotspot",   "핫스팟 켜기") \
+  X(OR_ADD_NETWORK,      "Or add your network in Wi-Fi settings.", "또는 Wi-Fi 설정에서 추가하세요.") \
+  X(START_HOTSPOT,       "Start hotspot",   "핫스팟") \
   X(WIFI_SETTINGS,       "Wi-Fi settings",  "Wi-Fi 설정") \
   X(OR_ADDRESS_FMT,      "or %s/%s",        "또는 %s/%s") \
   X(PHONE_SCAN,          "Phone: scan the code", "휴대폰: 코드 스캔") \

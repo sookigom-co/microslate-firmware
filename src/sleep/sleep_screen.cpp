@@ -2,6 +2,7 @@
 
 #include "../config.h"
 #include "../file_manager.h"
+#include "../i18n.h"
 
 #include <Arduino.h>
 #include <Bitmap.h>
@@ -215,7 +216,7 @@ void drawForSleep(GfxRenderer& r) {
 bool acceptUpload(std::string& savedName, const char*& error) {
   error = "";
   FsFile f = SdMan.open(kUploadTmp, O_RDONLY);
-  if (!f) { error = "The MicroSlate could not store the picture (SD card)."; return false; }
+  if (!f) { error = tr(StrId::WEB_PICTURE_SD); return false; }
   uint8_t head[62];
   const size_t len = (size_t)f.size();
   const int got = f.read(head, sizeof(head));
@@ -223,13 +224,13 @@ bool acceptUpload(std::string& savedName, const char*& error) {
   int w = 0, h = 0;
   if (got != (int)sizeof(head) || !pictureLooksValid(head, sizeof(head), len, w, h)) {
     SdMan.remove(kUploadTmp);
-    error = "That is not a picture this page made. Reload the page and try again.";
+    error = tr(StrId::WEB_PICTURE_FOREIGN);
     return false;
   }
   refresh();
   if (count() >= kMaxPictures) {
     SdMan.remove(kUploadTmp);
-    error = "The MicroSlate is full of pictures. Delete some on the device first.";
+    error = tr(StrId::WEB_PICTURES_FULL);
     return false;
   }
   savedName = nextPictureName(g_names);
@@ -237,7 +238,7 @@ bool acceptUpload(std::string& savedName, const char*& error) {
   path(savedName, p, sizeof(p));
   if (!SdMan.rename(kUploadTmp, p)) {
     SdMan.remove(kUploadTmp);
-    error = "The MicroSlate could not store the picture (SD card).";
+    error = tr(StrId::WEB_PICTURE_SD);
     return false;
   }
   refresh();

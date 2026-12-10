@@ -3,36 +3,56 @@
 #include "sync_crc32.h"
 #include "sync_names.h"
 #include "sync_pkce.h"
+#include "../i18n.h"
 
 #include <algorithm>
+#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 
 namespace msync {
+
+// A message in the UI language, formatted on the stack and returned as one string (the "+" chains made several).
+static std::string msgf(StrId id, ...) {
+  char buf[192];
+  va_list ap;
+  va_start(ap, id);
+  vsnprintf(buf, sizeof(buf), tr(id), ap);
+  va_end(ap);
+  utf8TrimTail(buf);
+  return buf;
+}
 
 static uint32_t crcOf(const std::string& s) {
   return crc32Update(0, reinterpret_cast<const uint8_t*>(s.data()), s.size());
 }
 
 std::string SyncEngine::Result::summary() const {
-  std::string out;
-  auto add = [&](int n, const char* one, const char* many) {
-    if (n <= 0) return;
-    if (!out.empty()) out += ", ";
-    out += std::to_string(n) + " " + (n == 1 ? one : many);
+  char out[256];
+  size_t len = 0;
+  out[0] = '\0';
+  auto put = [&](const char* fmt, auto... args) {
+    if (len >= sizeof(out)) return;
+    const int n = snprintf(out + len, sizeof(out) - len, fmt, args...);
+    if (n > 0) len += (size_t)n;
   };
-  add(uploaded, "uploaded", "uploaded");
-  add(downloaded, "downloaded", "downloaded");
-  add(conflicts, "conflict (kept both)", "conflicts (kept both)");
-  add(deletedLocal, "removed here", "removed here");
-  add(deletedRemote, "removed from the cloud", "removed from the cloud");
-  add(held, "waiting (note is open)", "waiting (notes are open)");
-  add(tooLarge, "too large", "too large");
-  add(errors, "error", "errors");
-  if (out.empty() && error == Error::None) return "Everything is up to date";
+  auto add = [&](int n, StrId one, StrId many) {
+    if (n <= 0) return;
+    if (len) put("%s", ", ");
+    put(tr(n == 1 ? one : many), n);
+  };
+  add(uploaded, StrId::SUM_UPLOADED_FMT, StrId::SUM_UPLOADED_FMT);
+  add(downloaded, StrId::SUM_DOWNLOADED_FMT, StrId::SUM_DOWNLOADED_FMT);
+  add(conflicts, StrId::SUM_CONFLICT_FMT, StrId::SUM_CONFLICTS_FMT);
+  add(deletedLocal, StrId::SUM_REMOVED_HERE_FMT, StrId::SUM_REMOVED_HERE_FMT);
+  add(deletedRemote, StrId::SUM_REMOVED_CLOUD_FMT, StrId::SUM_REMOVED_CLOUD_FMT);
+  add(held, StrId::SUM_WAITING_ONE_FMT, StrId::SUM_WAITING_FMT);
+  add(tooLarge, StrId::SUM_TOO_LARGE_FMT, StrId::SUM_TOO_LARGE_FMT);
+  add(errors, StrId::SUM_ERROR_FMT, StrId::SUM_ERRORS_FMT);
+  if (!len && error == Error::None) return tr(StrId::SUM_UP_TO_DATE);
   // A second line names this device's copies: "This device's copies end in _e1001".
-  if (conflicts > 0)
-    out += std::string("\nThis device's cop") + (conflicts == 1 ? "y ends" : "ies end") + " in _" + deviceTag;
+  if (conflicts > 0) put(tr(conflicts == 1 ? StrId::SUM_COPY_ENDS_FMT : StrId::SUM_COPIES_END_FMT), deviceTag.c_str());
+  utf8TrimTail(out);
   return out;
 }
 
@@ -74,7 +94,7 @@ void SyncEngine::issue(const HttpRequest& req, Handler h) {
     // timeout, instead of failing the whole sync with "Network is busy".
     const uint32_t now = clock_.millisNow();
     if (!busyWaiting_) { busyWaiting_ = true; busySince_ = now; }
-    if (now - busySince_ > cfg_.requestTimeoutMs) { busyWaiting_ = false; fail(Error::Network, "Network is busy"); return; }
+    if (now - busySince_ > cfg_.requestTimeoutMs) { busyWaiting_ = false; fail(Error::Network, tr(StrId::SYNC_NETWORK_BUSY)); return; }
     wakeAt_ = now + 500;
     waiting_ = true;
     wakeFn_ = [this, req, h]() { issue(req, h); };
@@ -116,10 +136,10 @@ void SyncEngine::onAuthedResponse(const HttpResponse& r) {
 
 void SyncEngine::startRefresh(std::function<void()> then) {
   const std::string rt = tokens_.load();
-  if (rt.empty()) { fail(Error::NotSignedIn, "Not signed in"); return; }
+  if (rt.empty()) { fail(Error::NotSignedIn, tr(StrId::SYNC_NOT_SIGNED_IN)); return; }
   issue(prov_.refreshRequest(cfg_.clientId, rt), [this, then](const HttpResponse& r) {
     if (r.status <= 0) {
-      if (++networkFailures_ >= cfg_.maxConsecutiveNetworkFailures) { fail(Error::Network, std::string("No connection to ") + prov_.name()); return; }
+      if (++networkFailures_ >= cfg_.maxConsecutiveNetworkFailures) { fail(Error::Network, msgf(StrId::SYNC_NO_CONNECTION_TO_FMT, prov_.name())); return; }
       wakeAt_ = clock_.millisNow() + 2000;
       waiting_ = true;
       wakeFn_ = [this, then]() { startRefresh(then); };
@@ -127,15 +147,15 @@ void SyncEngine::startRefresh(std::function<void()> then) {
     }
     TokenReply t = prov_.parseToken(r.status, r.body);
     if (!t.ok) {
-      if (r.status == 429 || r.status >= 500) { fail(Error::Busy, std::string(prov_.name()) + " is busy, try again later"); return; }
+      if (r.status == 429 || r.status >= 500) { fail(Error::Busy, msgf(StrId::SYNC_BUSY_LATER_FMT, prov_.name())); return; }
       tokens_.clear();  // refused: the saved sign-in is no longer valid
       haveAccess_ = false;
-      fail(Error::SignInExpired, "Sign-in expired, reconnect");
+      fail(Error::SignInExpired, tr(StrId::ERR_SIGN_IN_EXPIRED));
       return;
     }
     networkFailures_ = 0;
     // Some services rotate the refresh token (Microsoft does): store the new one before using anything else.
-    if (!t.refresh.empty() && !tokens_.save(t.refresh)) { fail(Error::Storage, "Could not save sign-in"); return; }
+    if (!t.refresh.empty() && !tokens_.save(t.refresh)) { fail(Error::Storage, tr(StrId::SYNC_SAVE_SIGN_IN)); return; }
     access_ = t.access;
     const int life = t.expiresIn > 180 ? t.expiresIn - 120 : 60;
     accessExpiresAt_ = clock_.millisNow() + (uint32_t)life * 1000u;
@@ -157,14 +177,14 @@ void SyncEngine::fail(Error e, const std::string& msg) {
 }
 
 void SyncEngine::failFromStatus(const HttpResponse& r, const std::string& what) {
-  if (r.status <= 0) { fail(Error::Network, std::string("No connection to ") + prov_.name()); return; }
-  if (r.status == 429 || r.status == 503) { fail(Error::Busy, std::string(prov_.name()) + " is busy, try again later"); return; }
-  if (r.status == 507) { fail(Error::Cloud, "Cloud is full"); return; }
-  fail(Error::Cloud, what + " (HTTP " + std::to_string(r.status) + ")");
+  if (r.status <= 0) { fail(Error::Network, msgf(StrId::SYNC_NO_CONNECTION_TO_FMT, prov_.name())); return; }
+  if (r.status == 429 || r.status == 503) { fail(Error::Busy, msgf(StrId::SYNC_BUSY_LATER_FMT, prov_.name())); return; }
+  if (r.status == 507) { fail(Error::Cloud, tr(StrId::SYNC_CLOUD_FULL)); return; }
+  fail(Error::Cloud, msgf(StrId::SYNC_HTTP_FMT, what.c_str(), r.status));
 }
 
 bool SyncEngine::persistState() {
-  if (!st_.writeState(state_.toJson())) { fail(Error::Storage, "Could not save sync state"); return false; }
+  if (!st_.writeState(state_.toJson())) { fail(Error::Storage, tr(StrId::SYNC_SAVE_STATE)); return false; }
   return true;
 }
 
@@ -177,7 +197,7 @@ void SyncEngine::finish() {
 
 void SyncEngine::cancel() {
   if (!busy()) return;
-  fail(Error::Cancelled, "Cancelled");
+  fail(Error::Cancelled, tr(StrId::CANCELLED));
 }
 
 void SyncEngine::signOut() {
@@ -214,7 +234,7 @@ void SyncEngine::step() {
   if (!busy()) return;
   const uint32_t now = clock_.millisNow();
   if (phase_ == Phase::WaitingForUser && status_.needsCode && !pending_ && (int32_t)(now - codeExpiresAt_) >= 0) {
-    fail(Error::SignInExpired, "Took too long, try again");
+    fail(Error::SignInExpired, tr(StrId::SYNC_TOO_LONG));
     return;
   }
   if (phase_ == Phase::WaitingForUser && status_.needsCode && relayMode_ && !pending_ && !waiting_ &&
@@ -236,7 +256,7 @@ void SyncEngine::step() {
       if (r.status <= 0 || r.status >= 500) {   // the relay did not answer: say so, and keep trying
         if (++relayFailures_ >= 4 && !relayHint_) {
           relayHint_ = true;
-          status_.codeError = "Can't reach the sign-in service. Press Type code.";
+          status_.codeError = tr(StrId::SYNC_RELAY_DOWN);
         }
         return;
       }
@@ -313,8 +333,8 @@ void SyncEngine::startSignIn() {
   issue(prov_.deviceCodeRequest(cfg_.clientId), [this](const HttpResponse& r) {
     DeviceCode d = prov_.parseDeviceCode(r.status, r.body);
     if (!d.ok) {
-      if (r.status <= 0) fail(Error::Network, std::string("No connection to ") + prov_.name());
-      else fail(Error::Cloud, "Could not start sign-in: " + d.error);
+      if (r.status <= 0) fail(Error::Network, msgf(StrId::SYNC_NO_CONNECTION_TO_FMT, prov_.name()));
+      else fail(Error::Cloud, msgf(StrId::SYNC_START_FAILED_FMT, d.error.c_str()));
       return;
     }
     deviceCode_ = d.deviceCode;
@@ -331,7 +351,7 @@ void SyncEngine::startSignIn() {
 }
 
 void SyncEngine::pollSignIn() {
-  if ((int32_t)(clock_.millisNow() - codeExpiresAt_) >= 0) { fail(Error::SignInExpired, "The code expired, try again"); return; }
+  if ((int32_t)(clock_.millisNow() - codeExpiresAt_) >= 0) { fail(Error::SignInExpired, tr(StrId::SYNC_CODE_EXPIRED)); return; }
   issue(prov_.devicePollRequest(cfg_.clientId, deviceCode_), [this](const HttpResponse& r) { onSignInPoll(r); });
 }
 
@@ -343,7 +363,7 @@ void SyncEngine::onSignInPoll(const HttpResponse& r) {
   };
   // A failed poll is not a failed sign-in: the user may still be typing the code. Retry.
   if (r.status <= 0 || r.status >= 500) {
-    if (++pollFailures_ >= 8) { fail(Error::Network, std::string("No connection to ") + prov_.name()); return; }
+    if (++pollFailures_ >= 8) { fail(Error::Network, msgf(StrId::SYNC_NO_CONNECTION_TO_FMT, prov_.name())); return; }
     again();
     return;
   }
@@ -352,15 +372,15 @@ void SyncEngine::onSignInPoll(const HttpResponse& r) {
   pollFailures_ = 0;
   if (t.error == "authorization_pending") { again(); return; }
   if (t.error == "slow_down") { pollIntervalMs_ += 5000; again(); return; }
-  if (t.error == "authorization_declined") { fail(Error::SignInDeclined, "Sign-in was declined"); return; }
-  if (t.error == "expired_token" || t.error == "bad_verification_code") { fail(Error::SignInExpired, "The code expired, try again"); return; }
-  fail(Error::Cloud, "Sign-in failed: " + t.error);
+  if (t.error == "authorization_declined") { fail(Error::SignInDeclined, tr(StrId::SYNC_DECLINED)); return; }
+  if (t.error == "expired_token" || t.error == "bad_verification_code") { fail(Error::SignInExpired, tr(StrId::SYNC_CODE_EXPIRED)); return; }
+  fail(Error::Cloud, msgf(StrId::SYNC_SIGN_IN_FAILED_FMT, t.error.c_str()));
 }
 
 // The tokens are in: remember the refresh token, then look up the account name for the screen.
 void SyncEngine::completeSignIn(const TokenReply& t) {
-  if (t.refresh.empty()) { fail(Error::Cloud, "Sign-in gave no refresh token"); return; }
-  if (!tokens_.save(t.refresh)) { fail(Error::Storage, "Could not save sign-in"); return; }
+  if (t.refresh.empty()) { fail(Error::Cloud, tr(StrId::SYNC_NO_TOKEN)); return; }
+  if (!tokens_.save(t.refresh)) { fail(Error::Storage, tr(StrId::SYNC_SAVE_SIGN_IN)); return; }
   access_ = t.access;
   const int life = t.expiresIn > 180 ? t.expiresIn - 120 : 60;
   accessExpiresAt_ = clock_.millisNow() + (uint32_t)life * 1000u;
@@ -403,16 +423,16 @@ void SyncEngine::useManualCode() {
 // one does not; a typed code may still have come from the relay's own page, so one failure tries the other form.
 void SyncEngine::exchangeCode(const std::string& code, bool viaRelay, bool retried) {
   issue(prov_.codeExchangeRequest(cfg_.clientId, code, verifier_, viaRelay), [this, code, viaRelay, retried](const HttpResponse& r) {
-    if (r.status <= 0 || r.status >= 500) { status_.codeError = std::string("Could not reach ") + prov_.name() + ". Try again."; return; }
+    if (r.status <= 0 || r.status >= 500) { status_.codeError = msgf(StrId::SYNC_CODE_UNREACHABLE_FMT, prov_.name()); return; }
     TokenReply t = prov_.parseToken(r.status, r.body);
     if (t.ok) { completeSignIn(t); return; }
     if (!retried && prov_.hasRelay()) { exchangeCode(code, !viaRelay, true); return; }
     if (relayMode_) {   // the relay's code was refused: stop asking for it and let the user type instead
       useManualCode();
-      status_.codeError = std::string(prov_.name()) + " did not accept that. Type a code instead.";
+      status_.codeError = msgf(StrId::SYNC_CODE_REFUSED_FMT, prov_.name());
       return;
     }
-    status_.codeError = "That code did not work. Check it and try again.";
+    status_.codeError = tr(StrId::SYNC_CODE_WRONG);
   });
 }
 
@@ -420,7 +440,8 @@ void SyncEngine::fetchAccountName() {
   issueAuthed(prov_.accountRequest(), [this](const HttpResponse& r) {
     if (r.status == 200) status_.account = prov_.parseAccount(r.body);
     phase_ = Phase::Done;  // signed in; a failed name lookup is cosmetic
-    result_.message = status_.account.empty() ? "Signed in" : "Signed in as " + status_.account;
+    result_.message = status_.account.empty() ? std::string(tr(StrId::SYNC_SIGNED_IN))
+                                               : msgf(StrId::SYNC_SIGNED_IN_AS_FMT, status_.account.c_str());
   });
 }
 
@@ -439,7 +460,7 @@ void SyncEngine::startSync() {
   remote_.clear();
   local_.clear();
   networkFailures_ = 0;
-  if (!hasRefreshToken()) { phase_ = Phase::Refreshing; fail(Error::NotSignedIn, "Not signed in"); return; }
+  if (!hasRefreshToken()) { phase_ = Phase::Refreshing; fail(Error::NotSignedIn, tr(StrId::SYNC_NOT_SIGNED_IN)); return; }
 
   std::string txt;
   stateLost_ = false;
@@ -458,10 +479,10 @@ void SyncEngine::runSetup(int step) {
   HttpRequest q;
   if (!prov_.setupRequest(step, q)) { requestListPage(""); return; }
   issueAuthed(q, [this, step](const HttpResponse& r) {
-    if (transportFailed(r)) { if (phase_ != Phase::Failed) fail(Error::Network, std::string("No answer from ") + prov_.name()); return; }
+    if (transportFailed(r)) { if (phase_ != Phase::Failed) fail(Error::Network, msgf(StrId::SYNC_NO_ANSWER_FMT, prov_.name())); return; }
     if (r.status == 429 || r.status == 503) { failFromStatus(r, ""); return; }
     std::string err;
-    if (!prov_.setupReply(step, r.status, r.body, err)) { fail(Error::Cloud, err.empty() ? "Could not prepare the cloud folder" : err); return; }
+    if (!prov_.setupReply(step, r.status, r.body, err)) { fail(Error::Cloud, err.empty() ? std::string(tr(StrId::SYNC_PREPARE_FOLDER)) : err); return; }
     runSetup(step + 1);
   });
 }
@@ -471,14 +492,14 @@ void SyncEngine::requestListPage(const std::string& pageLink) {
 }
 
 void SyncEngine::onListPage(const HttpResponse& r) {
-  if (r.status != 200) { failFromStatus(r, "Could not read the cloud folder"); return; }
+  if (r.status != 200) { failFromStatus(r, tr(StrId::SYNC_READ_FOLDER)); return; }
   std::string next;
   int skipped = 0;
-  if (!prov_.parseList(r.body, remote_, next, skipped)) { fail(Error::Cloud, "Unreadable folder listing"); return; }
+  if (!prov_.parseList(r.body, remote_, next, skipped)) { fail(Error::Cloud, tr(StrId::SYNC_BAD_LISTING)); return; }
   result_.skippedRemote += skipped;
   if (!next.empty()) {
-    if (!prov_.pagingLinkAllowed(next)) { fail(Error::Cloud, "Unexpected paging link"); return; }
-    if (remote_.size() > 5000) { fail(Error::Cloud, "Too many files in the cloud folder"); return; }
+    if (!prov_.pagingLinkAllowed(next)) { fail(Error::Cloud, tr(StrId::SYNC_BAD_PAGING)); return; }
+    if (remote_.size() > 5000) { fail(Error::Cloud, tr(StrId::SYNC_TOO_MANY_FILES)); return; }
     requestListPage(next);
     return;
   }
@@ -487,7 +508,7 @@ void SyncEngine::onListPage(const HttpResponse& r) {
 
 void SyncEngine::beginScan() {
   localNames_.clear();
-  if (!st_.listNotes(localNames_)) { fail(Error::Storage, "Could not read the notes folder"); return; }
+  if (!st_.listNotes(localNames_)) { fail(Error::Storage, tr(StrId::SYNC_READ_NOTES)); return; }
   scanIdx_ = 0;
   local_.clear();
   phase_ = Phase::Scanning;
@@ -538,7 +559,7 @@ void SyncEngine::beginPlan() {
       for (const Action& a : actions_) if (a.type != t) kept.push_back(a);
       actions_ = kept;
       result_.held += n;
-      if (result_.message.empty()) result_.message = "Many notes look deleted; nothing was removed";
+      if (result_.message.empty()) result_.message = tr(StrId::SYNC_MASS_DELETE);
     }
   };
   guard(ActionType::DeleteLocal, delLocal);
@@ -553,7 +574,7 @@ void SyncEngine::beginPlan() {
       }
       actions_ = kept;
       result_.held += delRemote;
-      if (result_.message.empty()) result_.message = "Many notes look deleted; nothing was removed";
+      if (result_.message.empty()) result_.message = tr(StrId::SYNC_MASS_DELETE);
     }
   }
 
@@ -612,7 +633,7 @@ std::string SyncEngine::uniqueConflictName(const std::string& name) {
 
 bool SyncEngine::transportFailed(const HttpResponse& r) {
   if (r.status > 0) { networkFailures_ = 0; return false; }
-  if (++networkFailures_ >= cfg_.maxConsecutiveNetworkFailures) fail(Error::Network, std::string("Lost the connection to ") + prov_.name());
+  if (++networkFailures_ >= cfg_.maxConsecutiveNetworkFailures) fail(Error::Network, msgf(StrId::SYNC_LOST_FMT, prov_.name()));
   return true;
 }
 
@@ -642,7 +663,7 @@ void SyncEngine::startAction() {
       // Open, or saved since the scan (the writer kept typing, then left the note): kept. The next sync sees the
       // change and puts the note back in the cloud.
       if (st_.isOpenNote(a.name) || localChangedSinceScan(a.name)) { result_.held++; actionDone(true); break; }
-      if (!st_.trashNote(a.name)) { actionDone(false, "Could not move " + a.name + " to the trash"); break; }
+      if (!st_.trashNote(a.name)) { actionDone(false, msgf(StrId::SYNC_TRASH_FMT, a.name.c_str())); break; }
       state_.erase(a.name);
       result_.deletedLocal++;
       if (persistState()) actionDone(true);
@@ -650,14 +671,14 @@ void SyncEngine::startAction() {
     case ActionType::DeleteRemote: {
       const RemoteFile* rf = findRemote(a.name);
       issueAuthed(prov_.deleteRequest(a.name, rf ? rf->id : std::string()), [this, a](const HttpResponse& r) {
-        if (transportFailed(r)) { if (phase_ != Phase::Failed) actionDone(false, "No connection"); return; }
+        if (transportFailed(r)) { if (phase_ != Phase::Failed) actionDone(false, tr(StrId::ERR_NO_CONNECTION)); return; }
         if (r.status == 429 || r.status == 503) { failFromStatus(r, ""); return; }
         if (r.status == 200 || r.status == 204 || r.status == 404) {
           state_.erase(a.name);
           result_.deletedRemote++;
           if (persistState()) actionDone(true);
         } else {
-          actionDone(false, "Could not remove " + a.name + " from the cloud (HTTP " + std::to_string(r.status) + ")");
+          actionDone(false, msgf(StrId::SYNC_REMOVE_FMT, a.name.c_str(), r.status));
         }
       });
       break;
@@ -674,7 +695,7 @@ void SyncEngine::doUpload(const std::string& name, const std::string& remoteName
   std::string data;
   if (!st_.readNote(name, data, cfg_.maxUploadBytes)) {
     if (st_.noteExists(name)) { result_.tooLarge++; actionDone(true); }
-    else actionDone(false, name + " disappeared during sync");
+    else actionDone(false, msgf(StrId::SYNC_DISAPPEARED_FMT, name.c_str()));
     return;
   }
   const uint32_t crc = crcOf(data);
@@ -682,7 +703,7 @@ void SyncEngine::doUpload(const std::string& name, const std::string& remoteName
   const RemoteFile* known = remoteName == name ? findRemote(name) : nullptr;
   const uint32_t modified = clock_.epochNow();
   issueAuthed(prov_.uploadRequest(remoteName, known ? known->id : std::string(), std::move(data), modified), [this, name, remoteName, crc, size, asConflictCopy, modified](const HttpResponse& r) {
-    if (transportFailed(r)) { if (phase_ != Phase::Failed) actionDone(false, "No connection"); return; }
+    if (transportFailed(r)) { if (phase_ != Phase::Failed) actionDone(false, tr(StrId::ERR_NO_CONNECTION)); return; }
     if (r.status == 429 || r.status == 503 || r.status == 507) { failFromStatus(r, ""); return; }
     RemoteFile f;
     if ((r.status == 200 || r.status == 201) && prov_.parseUpload(r.body, f)) {
@@ -710,7 +731,7 @@ void SyncEngine::doUpload(const std::string& name, const std::string& remoteName
         else record(f);
       });
     } else {
-      actionDone(false, "Could not upload " + name + " (HTTP " + std::to_string(r.status) + ")");
+      actionDone(false, msgf(StrId::SYNC_UPLOAD_FMT, name.c_str(), r.status));
     }
   });
 }
@@ -718,7 +739,7 @@ void SyncEngine::doUpload(const std::string& name, const std::string& remoteName
 void SyncEngine::doFetch(const Action& a) {
   const RemoteFile* known = findRemote(a.name);
   issueAuthed(prov_.downloadRequest(a.name, known ? known->id : std::string()), [this, a](const HttpResponse& r) {
-    if (transportFailed(r)) { if (phase_ != Phase::Failed) actionDone(false, "No connection"); return; }
+    if (transportFailed(r)) { if (phase_ != Phase::Failed) actionDone(false, tr(StrId::ERR_NO_CONNECTION)); return; }
     if (r.status == 429 || r.status == 503) { failFromStatus(r, ""); return; }
     if (r.status == 200) { onFetched(a, r.body); return; }
     if ((r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308) &&
@@ -728,28 +749,28 @@ void SyncEngine::doFetch(const Action& a) {
       g.method = "GET";
       g.url = r.location;
       issue(g, [this, a](const HttpResponse& r2) {
-        if (transportFailed(r2)) { if (phase_ != Phase::Failed) actionDone(false, "No connection"); return; }
+        if (transportFailed(r2)) { if (phase_ != Phase::Failed) actionDone(false, tr(StrId::ERR_NO_CONNECTION)); return; }
         if (r2.status == 200) onFetched(a, r2.body);
-        else actionDone(false, "Could not download " + a.name + " (HTTP " + std::to_string(r2.status) + ")");
+        else actionDone(false, msgf(StrId::SYNC_DOWNLOAD_FMT, a.name.c_str(), r2.status));
       });
       return;
     }
-    if (r.status == 404) { actionDone(false, a.name + " vanished from the cloud during sync"); return; }
-    actionDone(false, "Could not download " + a.name + " (HTTP " + std::to_string(r.status) + ")");
+    if (r.status == 404) { actionDone(false, msgf(StrId::SYNC_VANISHED_FMT, a.name.c_str())); return; }
+    actionDone(false, msgf(StrId::SYNC_DOWNLOAD_FMT, a.name.c_str(), r.status));
   });
 }
 
 void SyncEngine::onFetched(const Action& a, const std::string& body) {
   const RemoteFile* rf = findRemote(a.name);
-  if (!rf) { actionDone(false, a.name + " is not in the cloud listing"); return; }
-  if (body.size() != rf->size) { actionDone(false, "Download of " + a.name + " was incomplete"); return; }
+  if (!rf) { actionDone(false, msgf(StrId::SYNC_NOT_LISTED_FMT, a.name.c_str())); return; }
+  if (body.size() != rf->size) { actionDone(false, msgf(StrId::SYNC_INCOMPLETE_FMT, a.name.c_str())); return; }
 
   if (a.type == ActionType::Download) {
     if (body.size() > cfg_.maxNoteBytes) { result_.tooLarge++; actionDone(true); return; }  // too big for this device
     if (st_.isOpenNote(a.name)) { result_.held++; actionDone(true); return; }
     // Saved here since the scan: both sides changed after all, so both copies are kept.
     if (localChangedSinceScan(a.name)) { resolveConflict(a, body); return; }
-    if (!st_.writeNote(a.name, body)) { fail(Error::Storage, "Could not write " + a.name); return; }
+    if (!st_.writeNote(a.name, body)) { fail(Error::Storage, msgf(StrId::SYNC_WRITE_FMT, a.name.c_str())); return; }
     StateEntry e;
     e.name = a.name;
     e.remoteId = rf->id;
@@ -793,7 +814,7 @@ bool SyncEngine::localChangedSinceScan(const std::string& name) {
 void SyncEngine::resolveConflict(const Action& a, const std::string& body) {
   if (body.size() > cfg_.maxNoteBytes) {
     result_.tooLarge++;
-    actionDone(false, a.name + " changed in both places and the cloud copy is too large for this device");
+    actionDone(false, msgf(StrId::SYNC_BOTH_TOO_LARGE_FMT, a.name.c_str()));
     return;
   }
   // The cloud version keeps the name; this device's version is kept as "<name>_<device>" and uploaded
@@ -801,13 +822,13 @@ void SyncEngine::resolveConflict(const Action& a, const std::string& body) {
   // waits for the next sync after it is closed.
   if (st_.isOpenNote(a.name)) { result_.held++; actionDone(true); return; }
   const RemoteFile* rf = findRemote(a.name);
-  if (!rf) { actionDone(false, a.name + " is not in the cloud listing"); return; }
+  if (!rf) { actionDone(false, msgf(StrId::SYNC_NOT_LISTED_FMT, a.name.c_str())); return; }
   std::string mine;
-  if (!st_.readNote(a.name, mine, cfg_.maxUploadBytes)) { actionDone(false, "Could not read " + a.name); return; }
+  if (!st_.readNote(a.name, mine, cfg_.maxUploadBytes)) { actionDone(false, msgf(StrId::SYNC_READ_FMT, a.name.c_str())); return; }
   const std::string cname = uniqueConflictName(a.name);
   // Our copy first: if the card is pulled before the next write, both names hold our text.
-  if (!st_.writeNote(cname, mine)) { fail(Error::Storage, "Could not write " + cname); return; }
-  if (!st_.writeNote(a.name, body)) { fail(Error::Storage, "Could not write " + a.name); return; }
+  if (!st_.writeNote(cname, mine)) { fail(Error::Storage, msgf(StrId::SYNC_WRITE_FMT, cname.c_str())); return; }
+  if (!st_.writeNote(a.name, body)) { fail(Error::Storage, msgf(StrId::SYNC_WRITE_FMT, a.name.c_str())); return; }
   StateEntry e;
   e.name = a.name;
   e.remoteId = rf->id;

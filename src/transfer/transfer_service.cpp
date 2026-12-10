@@ -7,6 +7,7 @@
 #include "../sleep/sleep_screen.h"
 #include "transfer_rules.h"
 #include "../file_manager.h"
+#include "../i18n.h"
 #include "../wifi_sync.h"
 #include "../update/update_notice.h"
 #include "../settings_menu.h"
@@ -100,7 +101,7 @@ void snapshot(const char* noteFile) {
     snprintf(g_list[i].title, sizeof(g_list[i].title), "%s", files[i].title);
   }
   g_count = fc;
-  snprintf(g_what, sizeof(g_what), "All notes");
+  snprintf(g_what, sizeof(g_what), "%s", tr(StrId::ALL_NOTES));
 }
 
 void notePath(int i, char* out, size_t n) { snprintf(out, n, "/notes/%s", g_list[i].file); }
@@ -180,8 +181,8 @@ void pictureDone() {
   if (g_upBad || g_upLen == 0) {
     SdMan.remove(sleepscr::kUploadTmp);
     sendJson(400, std::string("{\"error\":") +
-                      jsonString(g_upLen > sleepscr::kMaxPictureBytes ? "That picture is too large."
-                                                                      : "The MicroSlate could not store the picture.") +
+                      jsonString(tr(g_upLen > sleepscr::kMaxPictureBytes ? StrId::WEB_PICTURE_TOO_LARGE
+                                                                         : StrId::WEB_PICTURE_NOT_STORED)) +
                       "}");
     return;
   }
@@ -195,11 +196,11 @@ void pictureDone() {
 }
 
 void sendNote(int i) {
-  if (i < 0 || i >= g_count) { sendPlain(404, "That note is not shared."); return; }
+  if (i < 0 || i >= g_count) { sendPlain(404, tr(StrId::WEB_NOT_SHARED)); return; }
   char path[MAX_FILENAME_LEN + 8];
   notePath(i, path, sizeof(path));
   auto f = SdMan.open(path, O_RDONLY);
-  if (!f) { sendPlain(404, "That note is not on the MicroSlate any more."); return; }
+  if (!f) { sendPlain(404, tr(StrId::WEB_NOTE_GONE)); return; }
   const bool dl = g_server->hasArg("dl");
   g_server->sendHeader("Cache-Control", "no-store");
   if (dl) g_server->sendHeader("Content-Disposition", contentDisposition(g_list[i].file).c_str());
@@ -243,7 +244,7 @@ void handleRequest() {
   const Request r = parse(path, g_code);
   if (!g_hotspot) {
     if (g_codeLockUntil && (int32_t)(millis() - g_codeLockUntil) < 0) {
-      sendPlain(429, "MicroSlate: too many wrong codes. Wait half a minute, then try again.");
+      sendPlain(429, tr(StrId::WEB_TOO_MANY_CODES));
       return;
     }
     g_codeLockUntil = 0;
@@ -268,7 +269,7 @@ void handleRequest() {
   }
   // On the hotspot every address leads to the page: that is what makes a phone pop it up by itself after joining.
   if (g_hotspot) { redirectToPage(); return; }
-  sendPlain(404, "MicroSlate: add the code shown on the Transfer screen to the address, for example microslate.local/abcd");
+  sendPlain(404, tr(StrId::WEB_ADD_CODE));
 }
 
 bool startServer() {
@@ -317,7 +318,7 @@ void startHotspot() {
     DBG_PRINTLN("[XFER] hotspot did not start");
     WiFi.mode(WIFI_OFF);
     wifiSetHotspot(false);   // else cloud sync and saved-network Wi-Fi stay blocked until a restart
-    g_error = "The hotspot did not start";
+    g_error = tr(StrId::HOTSPOT_FAILED);
     g_phase = Phase::Failed;
     screenDirty = true;
     return;
@@ -366,7 +367,7 @@ void openPicture(UIState backTo) {
   delete[] g_list;
   g_list = nullptr;
   g_count = 0;
-  snprintf(g_what, sizeof(g_what), "Sleep picture");
+  snprintf(g_what, sizeof(g_what), "%s", tr(StrId::SLEEP_PICTURE));
   loadSecrets();
   wifiHold(true);
   currentState = UIState::TRANSFER;

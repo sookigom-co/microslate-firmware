@@ -2215,7 +2215,7 @@ static void drawCodeEntry(GfxRenderer& renderer, const cloud::ScreenModel& m, in
   clippedFillRect(renderer, tx, ty, tw, boxH, tc);
   clippedFillRect(renderer, tx + 2, ty + 2, tw - 4, boxH - 4, !tc);
   char shown[100];
-  snprintf(shown, sizeof(shown), "%s%s", m.codeInput, strncmp(m.codeNote, "Checking", 8) == 0 ? "" : "_");
+  snprintf(shown, sizeof(shown), "%s%s", m.codeInput, m.codeChecking ? "" : "_");
   const int len = (int)strlen(shown);
   int pos = 0;
   for (int row = 0; row < 2 && pos < len; row++) {
@@ -2242,7 +2242,7 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
 
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
 
-  drawScreenHeader(renderer, gpio, wifiAdding() ? "Add Wi-Fi" : "Sync", tc);
+  drawScreenHeader(renderer, gpio, tr(wifiAdding() ? StrId::ADD_WIFI : StrId::SYNC), tc);
 
   const SyncState state = getSyncState();
   const int top = HDR_H + 16;
@@ -2252,7 +2252,7 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
 
   switch (state) {
     case SyncState::SCANNING: {
-      drawClippedText(renderer, LIST_FONT_L, 20, top, "Scanning for networks...", sw - 40, tc, EpdFontFamily::BOLD);
+      drawClippedText(renderer, LIST_FONT_L, 20, top, tr(StrId::SCANNING_NETWORKS), sw - 40, tc, EpdFontFamily::BOLD);
       bar[0].label = "Cancel";
       break;
     }
@@ -2263,7 +2263,7 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
 
       if (nc == 0) {
         const char* st = getSyncStatusText();
-        drawClippedText(renderer, LIST_FONT_L, 20, top, st[0] ? st : "No networks found", sw - 40, tc,
+        drawClippedText(renderer, LIST_FONT_L, 20, top, st[0] ? st : tr(StrId::NO_NETWORKS), sw - 40, tc,
                         EpdFontFamily::BOLD);
         bar[1] = {"Rescan", true};
       } else {
@@ -2281,12 +2281,12 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
           const bool ink = drawCard(renderer, tc, y, LIST_ROW_H, pos == sel, false, g.inset);
 
           char label[48];
-          snprintf(label, sizeof(label), "%s%s", getNetworkSSID(pos), isNetworkSaved(pos) ? "  (saved)" : "");
+          snprintf(label, sizeof(label), "%s%s", getNetworkSSID(pos), isNetworkSaved(pos) ? tr(StrId::SAVED_TAG) : "");
           drawClippedText(renderer, LIST_FONT_B, 20, y + (LIST_ROW_H - lhB) / 2, label, cw - 130, ink);
           // Lock marker + signal strength on the right.
           if (isNetworkEncrypted(pos)) {
             drawRightText(renderer, FONT_SMALL, cw - 62, y + (LIST_ROW_H - renderer.getLineHeight(FONT_SMALL)) / 2,
-                          "Lock", ink);
+                          tr(StrId::LOCK), ink);
           }
           drawSignalBars(renderer, cw - 46, y + (LIST_ROW_H - 14) / 2, getNetworkRSSI(pos), ink);
         }
@@ -2299,7 +2299,7 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
     case SyncState::PASSWORD_ENTRY: {
       const int sel = getSelectedNetwork();
       char heading[64];
-      snprintf(heading, sizeof(heading), "Password for %s", getNetworkSSID(sel));
+      snprintf(heading, sizeof(heading), tr(StrId::PASSWORD_FOR_FMT), getNetworkSSID(sel));
       drawClippedText(renderer, LIST_FONT_B, 14, top, heading, sw - 28, tc, EpdFontFamily::BOLD);
 
       const int boxY = top + lhB + 14;
@@ -2317,15 +2317,14 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
       const int cursorX = 22 + renderer.getTextAdvanceX(LIST_FONT_B, dots);
       if (cursorX + cursorW < sw - 14) renderer.fillRect(cursorX, boxY + 12, cursorW, lhB, tc);
 
-      drawClippedText(renderer, FONT_UI, 14, boxY + boxH + 14, "Type the password on a Bluetooth keyboard.",
-                      sw - 28, tc);
+      drawClippedText(renderer, FONT_UI, 14, boxY + boxH + 14, tr(StrId::TYPE_PASSWORD), sw - 28, tc);
       bar[0].label = "Cancel";
       bar[1] = {"Connect", true};
       break;
     }
 
     case SyncState::CONNECTING: {
-      drawClippedText(renderer, LIST_FONT_L, 20, top, "Connecting...", sw - 40, tc, EpdFontFamily::BOLD);
+      drawClippedText(renderer, LIST_FONT_L, 20, top, tr(StrId::CONNECTING), sw - 40, tc, EpdFontFamily::BOLD);
       drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12, getSyncStatusText(), sw - 40, tc);
       bar[0].label = wifiAutoConnecting() ? "Other network" : "Cancel";
       break;
@@ -2370,22 +2369,22 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
     }
 
     case SyncState::CONNECT_FAILED: {
-      drawClippedText(renderer, LIST_FONT_L, 20, top, "Connection failed", sw - 40, tc, EpdFontFamily::BOLD);
+      drawClippedText(renderer, LIST_FONT_L, 20, top, tr(StrId::CONNECTION_FAILED), sw - 40, tc, EpdFontFamily::BOLD);
       bar[1] = {"Retry", true};
       break;
     }
 
     case SyncState::SAVE_PROMPT: {
-      drawClippedText(renderer, LIST_FONT_L, 20, top, "Connected", sw - 40, tc, EpdFontFamily::BOLD);
+      drawClippedText(renderer, LIST_FONT_L, 20, top, tr(StrId::CONNECTED), sw - 40, tc, EpdFontFamily::BOLD);
       drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12, getSyncStatusText(), sw - 40, tc);
       if (const char* problem = wifiSaveProblem()) {
-        drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + lhB + 20, "Not saved", sw - 40, tc,
+        drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + lhB + 20, tr(StrId::NOT_SAVED), sw - 40, tc,
                         EpdFontFamily::BOLD);
         drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + 2 * lhB + 30, problem, sw - 40, tc);
         bar[0].label = "Continue";
         break;
       }
-      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + lhB + 20, "Save this password?", sw - 40, tc,
+      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + lhB + 20, tr(StrId::SAVE_PASSWORD), sw - 40, tc,
                       EpdFontFamily::BOLD);
       bar[0].label = "No";
       bar[1] = {"Yes", true};
@@ -2393,8 +2392,8 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
     }
 
     case SyncState::FORGET_PROMPT: {
-      drawClippedText(renderer, LIST_FONT_L, 20, top, "Saved password failed", sw - 40, tc, EpdFontFamily::BOLD);
-      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 16, "Forget the saved password?", sw - 40, tc,
+      drawClippedText(renderer, LIST_FONT_L, 20, top, tr(StrId::SAVED_PW_FAILED), sw - 40, tc, EpdFontFamily::BOLD);
+      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 16, tr(StrId::FORGET_PASSWORD), sw - 40, tc,
                       EpdFontFamily::BOLD);
       bar[0].label = "No";
       bar[1] = {"Yes", true};
@@ -2469,7 +2468,7 @@ void drawTransferScreen(GfxRenderer& renderer, HalGPIO& gpio) {
   const bool tc = !darkMode;
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
   const transfer::View& v = transfer::view();
-  drawScreenHeader(renderer, gpio, v.picture ? "Add a picture" : "Transfer", tc);
+  drawScreenHeader(renderer, gpio, tr(v.picture ? StrId::ADD_A_PICTURE : StrId::TRANSFER), tc);
 
   const int top = HDR_H + (CLASSIC ? 8 : 16);
   const int lhL = renderer.getLineHeight(LIST_FONT_L);
@@ -2477,32 +2476,31 @@ void drawTransferScreen(GfxRenderer& renderer, HalGPIO& gpio) {
   const int bottom = barTopY(renderer) - 8;
   BarButton bar[4] = {{"Back", true}, {nullptr, false}, {nullptr, false}, {nullptr, false}};
   char what[64];
-  if (v.picture) snprintf(what, sizeof(what), "Send a sleep picture from your phone");
-  else snprintf(what, sizeof(what), "Sharing: %s", v.what);
+  if (v.picture) snprintf(what, sizeof(what), "%s", tr(StrId::SEND_SLEEP_PICTURE));
+  else snprintf(what, sizeof(what), tr(StrId::SHARING_FMT), v.what);
   char sent[32] = "";
-  if (v.sent > 0) snprintf(sent, sizeof(sent), v.picture ? "%d received" : "%d sent", v.sent);
+  if (v.sent > 0) snprintf(sent, sizeof(sent), tr(v.picture ? StrId::RECEIVED_FMT : StrId::SENT_FMT), v.sent);
 
   switch (v.phase) {
     case transfer::Phase::Looking:
-      drawClippedText(renderer, LIST_FONT_L, 20, top, "Looking for Wi-Fi...", sw - 40, tc, EpdFontFamily::BOLD);
+      drawClippedText(renderer, LIST_FONT_L, 20, top, tr(StrId::LOOKING_FOR_WIFI), sw - 40, tc, EpdFontFamily::BOLD);
       drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12, what, sw - 40, tc);
       break;
 
     case transfer::Phase::NoWifi:
-      drawClippedText(renderer, LIST_FONT_L, 20, top, "No Wi-Fi", sw - 40, tc, EpdFontFamily::BOLD);
-      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12, "No saved Wi-Fi network is in range.", sw - 40, tc);
-      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + lhB + 10,
-                      "Start a hotspot: the MicroSlate makes its own Wi-Fi", sw - 40, tc);
-      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + 2 * (lhB + 10), "for your phone or computer.", sw - 40, tc);
-      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + 3 * (lhB + 10) + 6,
-                      "Or add your network in Wi-Fi settings.", sw - 40, tc);
-      bar[1] = {"Start hotspot", true};
-      bar[2] = {"Wi-Fi settings", true};
+      drawClippedText(renderer, LIST_FONT_L, 20, top, tr(StrId::NO_WIFI), sw - 40, tc, EpdFontFamily::BOLD);
+      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12, tr(StrId::NO_SAVED_WIFI_NEAR), sw - 40, tc);
+      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + lhB + 10, tr(StrId::HOTSPOT_LINE_1), sw - 40, tc);
+      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + 2 * (lhB + 10), tr(StrId::HOTSPOT_LINE_2), sw - 40, tc);
+      drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + 3 * (lhB + 10) + 6, tr(StrId::OR_ADD_NETWORK), sw - 40,
+                      tc);
+      bar[1] = {tr(StrId::START_HOTSPOT), true};
+      bar[2] = {tr(StrId::WIFI_SETTINGS), true};
       break;
 
     case transfer::Phase::Failed:
       drawClippedText(renderer, LIST_FONT_L, 20, top, v.error, sw - 40, tc, EpdFontFamily::BOLD);
-      bar[1] = {"Try again", true};
+      bar[1] = {tr(StrId::TRY_AGAIN), true};
       break;
 
     case transfer::Phase::Ready: {
@@ -2513,32 +2511,32 @@ void drawTransferScreen(GfxRenderer& renderer, HalGPIO& gpio) {
       char url[64], name[48], ipText[40];
       snprintf(url, sizeof(url), "http://%s/%s/", v.ip, v.code);
       snprintf(name, sizeof(name), "microslate.local/%s", v.code);
-      snprintf(ipText, sizeof(ipText), "or %s/%s", v.ip, v.code);
+      snprintf(ipText, sizeof(ipText), tr(StrId::OR_ADDRESS_FMT), v.ip, v.code);
       if (!v.hotspot) {
         char net[48];
         snprintf(net, sizeof(net), "Wi-Fi: %s", v.ssid);
         const XferLine lines[] = {
-            {"Phone: scan the code", FONT_UI, false},
-            {"Computer: open", FONT_UI, false},
+            {tr(StrId::PHONE_SCAN), FONT_UI, false},
+            {tr(StrId::COMPUTER_OPEN), FONT_UI, false},
             {name, LIST_FONT_L, true},
             {ipText, FONT_UI, false},
             {net, FONT_SMALL, false},
             {sent, FONT_UI, true},
         };
         drawXferBlock(renderer, s_xferQr[0], url, 20, y0, sw - 40, areaH, lines, 6, !portrait, tc);
-        bar[1] = {"Use hotspot", true};
+        bar[1] = {tr(StrId::USE_HOTSPOT), true};
       } else {
         char wifiQr[128], netName[48], pass[40];
         snprintf(wifiQr, sizeof(wifiQr), "%s", transfer::wifiQrText(v.ssid, v.password).c_str());
-        snprintf(netName, sizeof(netName), "Name: %s", v.ssid);
-        snprintf(pass, sizeof(pass), "Password: %s", v.password);
+        snprintf(netName, sizeof(netName), tr(StrId::NAME_FMT), v.ssid);
+        snprintf(pass, sizeof(pass), tr(StrId::PASSWORD_FMT), v.password);
         const XferLine join[] = {
-            {"1. Join this Wi-Fi", LIST_FONT_B, true},
+            {tr(StrId::JOIN_THIS_WIFI), LIST_FONT_B, true},
             {netName, FONT_UI, false},
             {pass, FONT_UI, false},
         };
         const XferLine page[] = {
-            {"2. Open", LIST_FONT_B, true},
+            {tr(StrId::OPEN_STEP), LIST_FONT_B, true},
             {name, FONT_UI, true},
             {ipText, FONT_SMALL, false},
             {sent, FONT_UI, true},
@@ -2562,11 +2560,11 @@ void drawTransferScreen(GfxRenderer& renderer, HalGPIO& gpio) {
 
   if (CLASSIC) {
     // Button-only device: say what the two buttons do.
-    char hint[64];
+    char hint[96];
     if (bar[1].label && bar[2].label)
-      snprintf(hint, sizeof(hint), "Select: %s   Down: %s   Back: Exit", bar[1].label, bar[2].label);
-    else if (bar[1].label) snprintf(hint, sizeof(hint), "Select: %s    Back: Exit", bar[1].label);
-    else snprintf(hint, sizeof(hint), "Back: Exit");
+      snprintf(hint, sizeof(hint), tr(StrId::HINT_SELECT_DOWN_EXIT_FMT), bar[1].label, bar[2].label);
+    else if (bar[1].label) snprintf(hint, sizeof(hint), tr(StrId::HINT_SELECT_EXIT_FMT), bar[1].label);
+    else snprintf(hint, sizeof(hint), "%s", tr(StrId::HINT_BACK_EXIT));
     const int top2 = barTopY(renderer);
     clippedLine(renderer, 5, top2 - 3, sw - 5, top2 - 3, tc);
     drawClippedText(renderer, FONT_SMALL, 10, top2 + (BAR_H - renderer.getLineHeight(FONT_SMALL)) / 2, hint, sw - 20, tc);
@@ -2583,7 +2581,7 @@ void drawFwUpdateScreen(GfxRenderer& renderer, HalGPIO& gpio) {
   const int sh = renderer.getScreenHeight();
   const bool tc = !darkMode;
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
-  drawScreenHeader(renderer, gpio, "Firmware update", tc);
+  drawScreenHeader(renderer, gpio, tr(StrId::SET_FW_UPDATE), tc);
 
   const fwupdate::View& v = fwupdate::view();
   const int top = HDR_H + (CLASSIC ? 8 : 16);
@@ -2594,7 +2592,7 @@ void drawFwUpdateScreen(GfxRenderer& renderer, HalGPIO& gpio) {
   BarButton bar[4] = {{"Back", true}, {nullptr, false}, {nullptr, false}, {nullptr, false}};
   char title[64], line[96];
   title[0] = line[0] = '\0';
-  snprintf(line, sizeof(line), "This MicroSlate has version %s.", fwupdate::version());
+  snprintf(line, sizeof(line), tr(StrId::HAS_VERSION_FMT), fwupdate::version());
 
   switch (v.phase) {
     case fwupdate::Phase::Connecting: snprintf(title, sizeof(title), "Connecting to Wi-Fi..."); break;
@@ -2605,7 +2603,7 @@ void drawFwUpdateScreen(GfxRenderer& renderer, HalGPIO& gpio) {
       bar[1] = {"Try again", true};
       break;
     case fwupdate::Phase::UpToDate:
-      snprintf(title, sizeof(title), "No update");
+      snprintf(title, sizeof(title), "%s", tr(StrId::NO_UPDATE));
       drawClippedText(renderer, LIST_FONT_B, 20, y3, v.message, sw - 40, tc);
       break;
     case fwupdate::Phase::Available:
@@ -2656,7 +2654,7 @@ void drawFwUpdateScreen(GfxRenderer& renderer, HalGPIO& gpio) {
     // Button-only device: say what the buttons do.
     char hint[64] = "";
     if (bar[1].label) snprintf(hint, sizeof(hint), "Select: %s    Back: Exit", bar[1].label);
-    else if (bar[0].label) snprintf(hint, sizeof(hint), "Back: Exit");
+    else if (bar[0].label) snprintf(hint, sizeof(hint), "%s", tr(StrId::HINT_BACK_EXIT));
     const int top2 = barTopY(renderer);
     clippedLine(renderer, 5, top2 - 3, sw - 5, top2 - 3, tc);
     drawClippedText(renderer, FONT_SMALL, 10, top2 + (BAR_H - renderer.getLineHeight(FONT_SMALL)) / 2, hint, sw - 20, tc);

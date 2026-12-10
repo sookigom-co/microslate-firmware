@@ -3,6 +3,7 @@
 #include "wifi_store.h"
 #include "config.h"
 #include "file_manager.h"
+#include "i18n.h"
 #include "input_handler.h"
 #include "sync/cloud_service.h"
 
@@ -79,9 +80,9 @@ static bool storeSaved() {
 // nullptr when `ssid` can be saved, otherwise the reason shown on screen.
 static const char* saveBlocked(const char* ssid) {
   savedLoad();
-  if (savedState == wifi_store::FileState::Unreadable) return "The SD card's Wi-Fi list can't be read.";
+  if (savedState == wifi_store::FileState::Unreadable) return tr(StrId::WIFI_LIST_UNREADABLE);
   if (wifi_store::find(g_saved, ssid) < 0 && g_saved.count >= wifi_store::MAX_NETWORKS) {
-    return "8 networks are saved. Forget one in Settings.";
+    return tr(StrId::WIFI_LIST_FULL);
   }
   return nullptr;
 }
@@ -101,9 +102,9 @@ static bool getSavedPassword(const char* ssid, char* passBuf, int passBufSize) {
 
 static const char* saveCredential(const char* ssid, const char* pass) {
   if (const char* blocked = saveBlocked(ssid)) return blocked;
-  if (wifi_store::upsert(g_saved, ssid, pass) != wifi_store::Upsert::Saved) return "The name or password is too long.";
+  if (wifi_store::upsert(g_saved, ssid, pass) != wifi_store::Upsert::Saved) return tr(StrId::WIFI_TOO_LONG);
   wifi_store::setLastConnected(g_saved, ssid);
-  return storeSaved() ? nullptr : "The SD card did not take the change.";
+  return storeSaved() ? nullptr : tr(StrId::WIFI_SD_FAILED);
 }
 
 static void forgetCredential(const char* ssid) {
@@ -123,7 +124,7 @@ static void rememberLastConnected(const char* ssid) {
 
 static void beginScan() {
   syncState = SyncState::SCANNING;
-  strcpy(statusText, "Scanning...");
+  snprintf(statusText, sizeof(statusText), "%s", tr(StrId::SCANNING));
   networkCount = 0;
   selectedNet = 0;
   WiFi.mode(WIFI_STA);
@@ -141,7 +142,7 @@ static void processScanResults() {
     // Scan failed or no networks found
     networkCount = 0;
     syncState = SyncState::NETWORK_LIST;
-    strcpy(statusText, n == 0 ? "No networks found" : "Scan failed");
+    snprintf(statusText, sizeof(statusText), "%s", tr(n == 0 ? StrId::NO_NETWORKS : StrId::SCAN_FAILED));
     WiFi.scanDelete();
     screenDirty = true;
     return;
@@ -225,7 +226,7 @@ static void beginConnect(const char* ssid, const char* pass) {
   strncpy(connectingSSID, ssid, 32);
   connectingSSID[32] = '\0';
   syncState = SyncState::CONNECTING;
-  snprintf(statusText, sizeof(statusText), "Connecting to %s...", ssid);
+  snprintf(statusText, sizeof(statusText), tr(StrId::CONNECTING_TO_FMT), ssid);
   connectStartMs = millis();
 
   WiFi.disconnect(true);
@@ -272,7 +273,7 @@ static void pollConnection() {
 
   if (millis() - connectStartMs > 25000UL) {
     WiFi.disconnect(true);
-    strcpy(statusText, "Connection failed");
+    snprintf(statusText, sizeof(statusText), "%s", tr(StrId::CONNECTION_FAILED));
 
     if (usedSavedPassword) {
       syncState = SyncState::FORGET_PROMPT;

@@ -1,6 +1,7 @@
 // Engine tests against an in-process fake of OneDrive. No device, no network.
 // Run with: sh test/sync/run-on-hinton.sh
 #include "fakes.h"
+#include "../../src/i18n.h"
 
 #include <cstdio>
 #include <functional>
@@ -145,6 +146,9 @@ static void testFirstSyncAndIdle() {
   CHECK(w.ok() && r2.uploaded == 0 && r2.downloaded == 0 && r2.conflicts == 0);
   CHECK(w.cloud.puts == 0 && w.cloud.gets == 0 && w.cloud.deletes == 0);
   CHECK(r2.summary() == "Everything is up to date");
+  setLanguage(Language::KOREAN);
+  CHECK(r2.summary() == "모두 최신 상태입니다");
+  setLanguage(Language::ENGLISH);
   CHECK(!w.cloud.bearerLeaked);
 }
 
@@ -179,6 +183,9 @@ static void testConflict() {
   CHECK(w.disk.notes.count("a_device.txt") && w.disk.notes["a_device.txt"] == "local edit");
   CHECK(w.cloud.files.count("a_device.txt") && w.cloud.files["a_device.txt"].content == "local edit");
   CHECK(r.summary() == "1 uploaded, 1 conflict (kept both)\nThis device's copy ends in _device");
+  setLanguage(Language::KOREAN);
+  CHECK(r.summary() == "1개 올림, 충돌 1개 (둘 다 보관)\n이 기기의 사본은 _device로 끝납니다");
+  setLanguage(Language::ENGLISH);
   // nothing is lost and the next sync is quiet
   auto r2 = w.sync();
   CHECK(r2.uploaded == 0 && r2.downloaded == 0 && r2.conflicts == 0);
@@ -731,6 +738,7 @@ static void testSavedAfterScanIsKept() {
 }
 
 int main() {
+  setLanguage(Language::ENGLISH);   // the messages below are checked in English
   testSignIn();
   testSignInFailures();
   testNotSignedIn();

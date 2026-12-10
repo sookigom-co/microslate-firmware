@@ -77,6 +77,7 @@ struct ScreenModel {
   char qrText[256];
   char codeInput[96];
   char codeNote[64];              // "Checking...", or why the last code did not work
+  bool codeChecking;              // the typed code is being checked: no caret
 };
 void screenOpen();                // Wi-Fi is up and the Cloud screen is shown
 void screenClose();
