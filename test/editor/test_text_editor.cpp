@@ -1,6 +1,4 @@
-// Host tests for the real editor (src/text_editor.cpp), built with the stubs in test/editor/stubs.
-// Key sequences that left an empty selection anchor behind an edit, then random edits checking after every step that
-// an edit ends the selection, the selection stays inside the text, and the text holds no 0 byte.
+// Host tests for src/text_editor.cpp (with test/editor/stubs): an edit ends the selection and leaves no 0 byte in the text.
 #include "text_editor.cpp"
 
 #include "hangul_ime.h"
