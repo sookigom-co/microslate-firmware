@@ -52,8 +52,11 @@ static uint16_t g_w[128];
 // Hangul syllables 27, 28 or 29 px as in RIDIBatang 14, other code points 12 px.
 static int hangulAdvance(uint32_t cp) { return cp >= 0xAC00 && cp <= 0xD7A3 ? 27 + (int)(cp % 3) : 12; }
 
+static int g_maxLineBytes = 0;
+
 static WrapParams params(bool px, int width, int (*advance)(uint32_t) = nullptr) {
   WrapParams p;
+  p.maxLineBytes = g_maxLineBytes;
   if (px) {
     p.pxMax = width;
     p.pxW = g_w;
@@ -188,6 +191,30 @@ static void testCodepoints() {
   // A cut-off character still counts toward the width (20 + 10 > 25).
   p.pxMax = 25;
   CHECK(wrapLines("\xEA\xB0\x80\xEA\xB0", p) == (std::vector<std::string>{"\xEA\xB0\x80", "\xEA\xB0"}));
+}
+
+// Zero-width characters (combining marks) add no pixels; the byte cap still ends the line.
+static int zeroAdvance(uint32_t) { return 0; }
+
+static void testByteCap() {
+  WrapParams p;
+  p.pxMax = 454;
+  p.pxW = g_w10;
+  p.advance = zeroAdvance;
+  p.maxLineBytes = 511;
+  std::string marks;
+  for (int k = 0; k < 400; k++) marks += "\xCC\x81";   // U+0301, 800 bytes
+  std::vector<std::string> lines = wrapLines(marks, p);
+  CHECK(lines.size() == 2 && lines[0].size() == 510 && lines[1].size() == 290);
+  lines = wrapLines("ab\n" + marks + "\n", p);
+  CHECK(lines.size() == 4 && lines[1].size() == 510 && lines[2] == marks.substr(510) + "\n");
+  // A 3-byte character that would end past byte 511 starts the next line.
+  std::string zw;
+  for (int k = 0; k < 171; k++) zw += "\xE2\x80\x8B";   // U+200B
+  lines = wrapLines("x" + zw, p);
+  CHECK(lines.size() == 2 && lines[0].size() == 511 && lines[1].size() == 3);
+  p.maxLineBytes = 0;
+  CHECK(wrapLines(marks, p).size() == 1);
 }
 
 static int unitWidth(const std::string& s, size_t i, size_t* next) {
@@ -344,6 +371,7 @@ int main() {
   testHangulWrap();
   testCodepoints();
   testRealWidths();
+  testByteCap();
   unsigned seed = 1;
   for (int width : {1, 2, 5, 9, 40, 100}) {
     fuzz(seed++, false, width, 512, 1 << 30, 1500);
@@ -356,6 +384,13 @@ int main() {
     fuzz(seed++, true, width, 512, 1 << 30, 1500, hangulAdvance);
     fuzz(seed++, true, width, 3, 1 << 30, 600, hangulAdvance);
   }
+  g_maxLineBytes = 7;   // the byte cap breaks lines too
+  for (int width : {30, 400}) {
+    fuzz(seed++, false, width, 512, 1 << 30, 1000);
+    fuzz(seed++, true, width, 512, 1 << 30, 1000, hangulAdvance);
+    fuzz(seed++, true, width, 3, 1 << 30, 600, zeroAdvance);
+  }
+  g_maxLineBytes = 0;
   g_checks++;   // the fuzz rounds, counted once
   printf("%ld random edits compared with a full layout\n", g_edits);
   printf("%d checks, %d failed\n", g_checks, g_fail);

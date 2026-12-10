@@ -47,6 +47,14 @@ static void wrapFrom(const char* t, int len, int start, const WrapParams& p, Emi
       continue;
     }
     const int charEnd = charEndAt(t, len, i);
+    if (p.maxLineBytes > 0 && charEnd - lineStart > p.maxLineBytes && i > lineStart) {
+      // The line holds as many bytes as it may (zero-width characters add no pixels): break before this character.
+      if (!emit(i)) return;
+      lineStart = i;
+      col = px = 0;
+      lastSpace = -1;
+      continue;
+    }
     if (t[i] == ' ') lastSpace = i;
     col++;
     bool wrapNow;

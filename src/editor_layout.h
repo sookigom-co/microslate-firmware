@@ -16,6 +16,7 @@ struct WrapParams {
   int pxFallback = 0;
   int (*advance)(uint32_t cp) = nullptr;   // width of a non-ASCII code point, decoded as the renderer does
   int charsPerLine = 40;            // used when pxMax == 0
+  int maxLineBytes = 0;             // > 0: no line (its '\n' aside) is longer than this
 };
 
 // Line starts: pos[0] == 0, strictly increasing, count >= 1. grow(t, need) makes cap >= need and returns false when

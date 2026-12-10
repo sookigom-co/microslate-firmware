@@ -117,6 +117,7 @@ static edlayout::WrapParams wrapParams() {
   p.pxFallback = pxFallback;
   p.advance = pxAdvance;
   p.charsPerLine = charsPerLine;
+  p.maxLineBytes = 511;   // ui_renderer draws a line from a 512-byte copy
   return p;
 }
 
