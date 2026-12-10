@@ -1,6 +1,7 @@
 #include "ui_renderer.h"
 #include "frontlight.h"
 #include "config.h"
+#include "i18n.h"
 #include "text_editor.h"
 #include "file_manager.h"
 #include "ble_keyboard.h"
@@ -221,10 +222,10 @@ static void drawBattery(GfxRenderer& renderer, HalGPIO& gpio, int y = 5) {
 static void drawBleStatus(GfxRenderer& renderer, int x, int y) {
   const char* status = "";
   switch (getConnectionState()) {
-    case BLEState::CONNECTED:    status = "KB Connected"; break;
-    case BLEState::SCANNING:     status = "Scanning..."; break;
-    case BLEState::CONNECTING:   status = "Connecting..."; break;
-    case BLEState::DISCONNECTED: status = "KB Disconnected"; break;
+    case BLEState::CONNECTED:    status = tr(StrId::KB_CONNECTED); break;
+    case BLEState::SCANNING:     status = tr(StrId::SCANNING); break;
+    case BLEState::CONNECTING:   status = tr(StrId::CONNECTING); break;
+    case BLEState::DISCONNECTED: status = tr(StrId::KB_DISCONNECTED); break;
   }
   drawClippedText(renderer, FONT_SMALL, x, y, status, 0, !darkMode);
 }
@@ -409,13 +410,13 @@ static void drawButtonBar(GfxRenderer& r, const BarButton (&btns)[4], bool tc, i
         if (sel) clippedFillRect(r, x, top, w, BAR_H, tc);
         else if (n > 1) r.drawRect(x, top, w, BAR_H, 1, tc);
         char lab[24];
-        if (idx == 0) snprintf(lab, sizeof(lab), "< %s", (btns[0].label && btns[0].label[0]) ? btns[0].label : "Back");
+        if (idx == 0) snprintf(lab, sizeof(lab), "< %s", (btns[0].label && btns[0].label[0]) ? btns[0].label : tr(StrId::BACK));
         else snprintf(lab, sizeof(lab), "%s", btns[idx].label);
         drawClippedText(r, LIST_FONT_B, x + 10, top + (BAR_H - lh) / 2, lab, w - 20, sel ? !tc : tc);
       }
     } else if ((deleteConfirmPending || pairedForgetPending) && btns[0].label && btns[1].label) {
       char hint[64];
-      snprintf(hint, sizeof(hint), "Select: %s    Any other key: %s", btns[1].label, btns[0].label);
+      snprintf(hint, sizeof(hint), tr(StrId::HINT_SELECT_ANY_FMT), btns[1].label, btns[0].label);
       clippedLine(r, 5, top - 3, sw - 5, top - 3, tc);
       const int lh = r.getLineHeight(FONT_SMALL);
       drawClippedText(r, FONT_SMALL, 10, top + (BAR_H - lh) / 2, hint, sw - 20, tc);
@@ -472,7 +473,8 @@ static void drawButtonBar(GfxRenderer& r, const BarButton (&btns)[4], bool tc, i
 // Takes over the list area of a list screen and presents the screen.
 static void drawConfirmPrompt(GfxRenderer& r, bool tc, const ListGeom& g, const char* question, const char* subject,
                               const char* warning, const char* action, const char* hint = nullptr,
-                              const char* cancel = "Cancel") {
+                              const char* cancel = nullptr) {
+  if (!cancel) cancel = tr(StrId::CANCEL);
   const int sw = r.getScreenWidth();
   const int y = g.top + 16;
   const int subjectY = y + r.getLineHeight(LIST_FONT_L) + 14;
@@ -612,11 +614,11 @@ void drawMainMenu(GfxRenderer& renderer, HalGPIO& gpio) {
   const int menuCount = mainMenuItems(items);
   auto label = [](MainItem it) -> const char* {
     switch (it) {
-      case MainItem::Notes: return "Notes";
+      case MainItem::Notes: return tr(StrId::NOTES);
       case MainItem::Reader: return readers::installed();
-      case MainItem::Transfer: return "Transfer";
-      case MainItem::Sync: return "Sync";
-      default: return "Settings";
+      case MainItem::Transfer: return tr(StrId::TRANSFER);
+      case MainItem::Sync: return tr(StrId::SYNC);
+      default: return tr(StrId::SETTINGS);
     }
   };
 
@@ -653,7 +655,7 @@ void drawMainMenu(GfxRenderer& renderer, HalGPIO& gpio) {
   drawBleStatus(renderer, 14, statusY);
   if (cloud::glyph() == cloud::Glyph::Syncing) {
     char syncing[40];
-    snprintf(syncing, sizeof(syncing), "%s syncing", cloud::providerName());
+    snprintf(syncing, sizeof(syncing), tr(StrId::CLOUD_SYNCING_FMT), cloud::providerName());
     drawRightText(renderer, FONT_SMALL, sw - 14, statusY, syncing, !darkMode);
   } else if (updnotice::footer()[0]) {   // Check for updates found one (Settings > Wi-Fi has the rows)
     drawRightText(renderer, FONT_SMALL, sw - 14, statusY, updnotice::footer(), !darkMode);
@@ -670,7 +672,7 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
 
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
 
-  drawScreenHeader(renderer, gpio, deleteSelectMode ? "Delete notes" : "Notes", tc);
+  drawScreenHeader(renderer, gpio, tr(deleteSelectMode ? StrId::DELETE_NOTES : StrId::NOTES), tc);
   // Background sync: "OneDrive syncing", then "OneDrive synced", in the header beside the battery (the bottom
   // corner, where the main menu shows it, is the button bar here).
   const char* cs = cloud::listStatus();
@@ -697,16 +699,16 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
   if (deleteConfirmPending && marked > 0) {
     char question[40], subject[MAX_TITLE_LEN + 24];
     if (marked == 1) {
-      snprintf(question, sizeof(question), "Delete this note?");
+      snprintf(question, sizeof(question), "%s", tr(StrId::DELETE_THIS_NOTE));
       snprintf(subject, sizeof(subject), "%s", noteFirstMarkedTitle());
     } else {
-      snprintf(question, sizeof(question), "Delete %d notes?", marked);
-      snprintf(subject, sizeof(subject), "%s and %d more", noteFirstMarkedTitle(), marked - 1);
+      snprintf(question, sizeof(question), tr(StrId::DELETE_N_NOTES_FMT), marked);
+      snprintf(subject, sizeof(subject), tr(StrId::NOTE_AND_MORE_FMT), noteFirstMarkedTitle(), marked - 1);
     }
     // One note asked about from the list: with a keyboard, Space opens delete mode with that note ticked.
     const bool hint = marked == 1 && !deleteSelectMode && isKeyboardConnected();
-    drawConfirmPrompt(renderer, tc, g, question, subject, "This cannot be undone.", "Delete",
-                      hint ? "Space: select several notes" : nullptr);
+    drawConfirmPrompt(renderer, tc, g, question, subject, tr(StrId::CANNOT_UNDO), tr(StrId::DELETE),
+                      hint ? tr(StrId::HINT_SELECT_SEVERAL) : nullptr);
     return;
   }
 
@@ -731,7 +733,7 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
       ink = drawCard(renderer, tc, y, LIST_ROW_H, pos == selectedFileIndex, barFocus >= 0, g.inset);
     }
     if (pos == 0) {
-      drawClippedText(renderer, LIST_FONT_B, 20, y + (LIST_ROW_H - lhB) / 2, "+  New note", cw - 40, ink,
+      drawClippedText(renderer, LIST_FONT_B, 20, y + (LIST_ROW_H - lhB) / 2, tr(StrId::NEW_NOTE_ROW), cw - 40, ink,
                       EpdFontFamily::BOLD);
     } else {
       int textX = 20;
@@ -757,11 +759,9 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
   }
   drawScrollbar(renderer, tc, g, LIST_ROW_PITCH, start, rows);
   if (sdCardMissing()) {
-    drawClippedText(renderer, FONT_UI, 20, g.top + LIST_ROW_PITCH + 14, "No SD card found. Insert one to see your notes.",
-                    sw - 40, tc);
+    drawClippedText(renderer, FONT_UI, 20, g.top + LIST_ROW_PITCH + 14, tr(StrId::NO_SD_CARD_NOTES), sw - 40, tc);
   } else if (fc == 0) {
-    drawClippedText(renderer, FONT_UI, 20, g.top + LIST_ROW_PITCH + 14, "No notes yet. Tap New note to start writing.",
-                    sw - 40, tc);
+    drawClippedText(renderer, FONT_UI, 20, g.top + LIST_ROW_PITCH + 14, tr(StrId::NO_NOTES_YET), sw - 40, tc);
   }
   (void)sh;
 
@@ -770,11 +770,9 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
     // keyboard, Up+Down together is Back.
     char hint[96];
     if (deleteSelectMode)
-      snprintf(hint, sizeof(hint), "Enter tick   Back: delete ticked (%d)   Ctrl+A all", marked);
-    else if (onFile)
-      snprintf(hint, sizeof(hint), "Enter open   Hold/Space select   Delete   Ctrl+N rename   Ctrl+T transfer   Esc back");
+      snprintf(hint, sizeof(hint), tr(StrId::HINT_DELETE_MODE_FMT), marked);
     else
-      snprintf(hint, sizeof(hint), "Enter new note   Esc back");
+      snprintf(hint, sizeof(hint), "%s", tr(onFile ? StrId::HINT_NOTE_KEYS : StrId::HINT_NEW_NOTE_KEYS));
     const int top = barTopY(renderer);
     clippedLine(renderer, 5, top - 3, sw - 5, top - 3, tc);
     const int lhS = renderer.getLineHeight(FONT_SMALL);
@@ -970,10 +968,11 @@ static int drawEditorHeader(GfxRenderer& renderer, HalGPIO& gpio, int sw, bool t
   if (cleanMode && !sdLost()) {   // with the card gone the header comes back, so "No SD card" is seen
     // No header in clean mode: a refused key still says why, in a small box in the top corner.
     if (editorNoteFullShowing()) {
-      const int w = renderer.getTextAdvanceX(FONT_SMALL, "Note full") + 12;
+      const char* full = tr(StrId::NOTE_FULL);
+      const int w = renderer.getTextAdvanceX(FONT_SMALL, full) + 12;
       const int h = renderer.getLineHeight(FONT_SMALL) + 6;
       clippedFillRect(renderer, sw - w - 4, 2, w, h, tc);
-      drawClippedText(renderer, FONT_SMALL, sw - w + 2, 5, "Note full", w, !tc, EpdFontFamily::BOLD);
+      drawClippedText(renderer, FONT_SMALL, sw - w + 2, 5, full, w, !tc, EpdFontFamily::BOLD);
     }
     return 8;
   }
@@ -990,8 +989,9 @@ static int drawEditorHeader(GfxRenderer& renderer, HalGPIO& gpio, int sw, bool t
   // room; the text is safe in memory and saves itself when the card is back.
   int rightEdge = sw - 70;
   if (sdLost()) {
-    const int nw = renderer.getTextWidth(FONT_SMALL, "No SD card", EpdFontFamily::BOLD);
-    drawClippedText(renderer, FONT_SMALL, rightEdge - nw, 5, "No SD card", nw + 5, tc, EpdFontFamily::BOLD);
+    const char* noCard = tr(StrId::NO_SD_CARD);
+    const int nw = renderer.getTextWidth(FONT_SMALL, noCard, EpdFontFamily::BOLD);
+    drawClippedText(renderer, FONT_SMALL, rightEdge - nw, 5, noCard, nw + 5, tc, EpdFontFamily::BOLD);
     rightEdge -= nw + 12;
   }
   // Mode indicator — right-anchored before the battery (and "No SD card")
@@ -1018,11 +1018,11 @@ static int drawEditorHeader(GfxRenderer& renderer, HalGPIO& gpio, int sw, bool t
   if (showWordCount || noteFull) {
     const EpdFontFamily::Style st = noteFull ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
     char wcBuf[24];
-    if (noteFull)     snprintf(wcBuf, sizeof(wcBuf), "Note full");
+    if (noteFull)     snprintf(wcBuf, sizeof(wcBuf), "%s", tr(StrId::NOTE_FULL));
     else {
       int wc = editorGetWordCount();
-      if (wc == 1) snprintf(wcBuf, sizeof(wcBuf), "1 word");
-      else         snprintf(wcBuf, sizeof(wcBuf), "%d words", wc);
+      if (wc == 1) snprintf(wcBuf, sizeof(wcBuf), "%s", tr(StrId::WORD_ONE));
+      else         snprintf(wcBuf, sizeof(wcBuf), tr(StrId::WORDS_FMT), wc);
     }
     int wcW = renderer.getTextWidth(FONT_SMALL, wcBuf, st);
     int wcX = layoutIndX - 8 - wcW;
@@ -1079,9 +1079,9 @@ static void drawFindBar(GfxRenderer& renderer, int sw, int sh, bool tc) {
   clippedFillRect(renderer, 0, barY, sw, barH, !tc);   // clear to background
   clippedLine(renderer, 0, barY, sw, barY, tc);        // top divider
   char line[72];
-  snprintf(line, sizeof(line), "Find: %s", findBuffer);
+  snprintf(line, sizeof(line), tr(StrId::FIND_FMT), findBuffer);
   drawClippedText(renderer, FONT_UI, 8, barY + 5, line, sw - 100, tc);
-  drawRightText(renderer, FONT_SMALL, sw - 8, barY + 7, "Enter:Next Esc:Close", tc);
+  drawRightText(renderer, FONT_SMALL, sw - 8, barY + 7, tr(StrId::HINT_FIND), tc);
 }
 
 // A pop-up list over the note (the editor menu, the spelling list): a framed box sized to fit the screen, a bold
@@ -1130,17 +1130,21 @@ static void drawEditorMenu(GfxRenderer& r, bool tc) {
   const int lhB = r.getLineHeight(LIST_FONT_B);
 
   if (editorMenu == 2) {   // Shortcuts
-    static const char* kKeys[][2] = {
-        {"Ctrl+M", "This menu"},            {"Ctrl+S", "Save"},
-        {"Ctrl+Z", "Undo"},                 {"Ctrl+Y", "Redo (or Ctrl+Shift+Z)"},
-        {"Ctrl+A", "Select all"},           {"Ctrl+C, X, V", "Copy, cut, paste"},
-        {"Ctrl+F", "Find"},                 {"Ctrl+N", "Rename the note"},
-        {"Ctrl+T", "Typewriter mode"},      {"Ctrl+P", "Pagination mode"},
-        {"Ctrl+H", "Focus mode"},           {"Ctrl+W", "Word count"},
-        {"Ctrl+K", "Next keyboard layout"}, {"Shift+arrows", "Select text"},
-        {"Tab", "Indent"},                  {"Esc", "Transfer or exit"},
-        {"Shift+Space", "Hangul / English"},
-        {"Ctrl+J", "Spelling suggestions"},   // last: only builds with spellcheck show it
+    struct Shortcut {
+      const char* key;   // nullptr: Shift+arrows, which is translated
+      StrId what;
+    };
+    static constexpr Shortcut kKeys[] = {
+        {"Ctrl+M", StrId::SC_THIS_MENU},       {"Ctrl+S", StrId::SC_SAVE},
+        {"Ctrl+Z", StrId::SC_UNDO},            {"Ctrl+Y", StrId::SC_REDO},
+        {"Ctrl+A", StrId::SC_SELECT_ALL},      {"Ctrl+C, X, V", StrId::SC_CLIPBOARD},
+        {"Ctrl+F", StrId::SC_FIND},            {"Ctrl+N", StrId::SC_RENAME},
+        {"Ctrl+T", StrId::SC_TYPEWRITER},      {"Ctrl+P", StrId::SC_PAGINATION},
+        {"Ctrl+H", StrId::SC_FOCUS},           {"Ctrl+W", StrId::SC_WORD_COUNT},
+        {"Ctrl+K", StrId::SC_NEXT_LAYOUT},     {nullptr, StrId::SC_SELECT_TEXT},
+        {"Tab", StrId::SC_INDENT},             {"Esc", StrId::SC_TRANSFER_EXIT},
+        {"Shift+Space", StrId::SC_HANGUL},
+        {"Ctrl+J", StrId::SC_SPELLING},   // last: only builds with spellcheck show it
     };
     const int kN = sizeof(kKeys) / sizeof(kKeys[0]) - (spellsvc::available() ? 0 : 1);
     const bool twoCols = sw >= 700;
@@ -1154,7 +1158,7 @@ static void drawEditorMenu(GfxRenderer& r, bool tc) {
     const int y = std::max(4, (sh - h) / 2);
     clippedFillRect(r, x, y, w, h, !tc);
     r.drawRect(x, y, w, h, 3, tc);
-    drawClippedText(r, LIST_FONT_B, x + 16, y + 16, "Shortcuts", w - 32, tc, EpdFontFamily::BOLD);
+    drawClippedText(r, LIST_FONT_B, x + 16, y + 16, tr(StrId::SHORTCUTS), w - 32, tc, EpdFontFamily::BOLD);
     const int colW = twoCols ? (w - 32) / 2 : w - 32;
     const int keyW = std::min(colW / 2, 170);
     for (int i = 0; i < kN; i++) {
@@ -1162,16 +1166,17 @@ static void drawEditorMenu(GfxRenderer& r, bool tc) {
       const int row = twoCols ? i / 2 : i;
       const int cx = x + 16 + col * colW;
       const int cy = y + 16 + lhB + 14 + row * pitch;
-      drawClippedText(r, FONT_UI, cx, cy, kKeys[i][0], keyW - 8, tc, EpdFontFamily::BOLD);
-      drawClippedText(r, FONT_UI, cx + keyW, cy, kKeys[i][1], colW - keyW - 8, tc);
+      const char* key = kKeys[i].key ? kKeys[i].key : tr(StrId::SC_SHIFT_ARROWS);
+      drawClippedText(r, FONT_UI, cx, cy, key, keyW - 8, tc, EpdFontFamily::BOLD);
+      drawClippedText(r, FONT_UI, cx + keyW, cy, tr(kKeys[i].what), colW - keyW - 8, tc);
     }
     drawClippedText(r, FONT_SMALL, x + 16, y + h - lh - 10,
-                    CLASSIC ? "Back returns to the menu" : "Esc or a tap returns to the menu", w - 32, tc);
+                    CLASSIC ? tr(StrId::HINT_SHORTCUTS_BACK) : "Esc or a tap returns to the menu", w - 32, tc);
     return;
   }
 
-  drawOverlayList(r, tc, 560, "Editor", nullptr, editorMenuRows(), editorMenuSel,
-                  CLASSIC ? "Up/Down pick, Select changes, Back closes" : "Up/Down pick, Enter changes, Esc closes",
+  drawOverlayList(r, tc, 560, tr(StrId::EDITOR), nullptr, editorMenuRows(), editorMenuSel,
+                  CLASSIC ? tr(StrId::HINT_EDITOR_MENU) : "Up/Down pick, Enter changes, Esc closes",
                   [&](int i, int x, int w, int ty, bool ink, bool sel) {
                     drawClippedText(r, FONT_UI, x + 18, ty, editorMenuLabel(i), w / 2 - 20, ink,
                                     sel ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
@@ -1265,7 +1270,7 @@ static void drawExitPrompt(GfxRenderer& r, bool tc) {
   const int y = (sh - h) / 2;
   clippedFillRect(r, x, y, w, h, !tc);
   r.drawRect(x, y, w, h, 3, tc);
-  static const char* kLabels[3] = {"Transfer", "Exit", "Back"};
+  static constexpr StrId kLabels[3] = {StrId::TRANSFER, StrId::EXIT, StrId::BACK};
   for (int i = 0; i < 3; i++) {
     const int bx = x + 16 + i * (bw + 16);
     const int by = y + 16;
@@ -1275,13 +1280,29 @@ static void drawExitPrompt(GfxRenderer& r, bool tc) {
     // A tap: Transfer sends Enter (touch_input.cpp picks Transfer first), Exit sends Esc, Back any other key.
     if (!CLASSIC)
       touchTargetsAddButton(i == 0 ? HID_KEY_ENTER : i == 1 ? HID_KEY_ESCAPE : HID_KEY_BACKSPACE, bx, by, bw, bh);
-    const int tw = r.getTextWidth(LIST_FONT_B, kLabels[i], EpdFontFamily::BOLD);
-    drawClippedText(r, LIST_FONT_B, bx + (bw - tw) / 2, by + (bh - lhB) / 2, kLabels[i], bw - 8, sel ? !tc : tc,
+    const char* label = tr(kLabels[i]);
+    const int tw = r.getTextWidth(LIST_FONT_B, label, EpdFontFamily::BOLD);
+    drawClippedText(r, LIST_FONT_B, bx + (bw - tw) / 2, by + (bh - lhB) / 2, label, bw - 8, sel ? !tc : tc,
                     EpdFontFamily::BOLD);
   }
-  const char* hint = CLASSIC ? "Select picks, Back exits" : "Enter picks, Esc exits, any other key goes back";
+  const char* hint = CLASSIC ? tr(StrId::HINT_EXIT_PROMPT) : "Enter picks, Esc exits, any other key goes back";
   const int hw = r.getTextWidth(FONT_SMALL, hint, EpdFontFamily::REGULAR);
   drawClippedText(r, FONT_SMALL, x + (w - hw) / 2, y + 16 + bh + 12, hint, w - 16, tc);
+}
+
+// Draws the lines of `text` (split at '\n') from y, `pitch` apart; returns the y under the last one.
+static int drawTextLines(GfxRenderer& r, int font, int x, int y, int pitch, const char* text, int maxW, bool tc,
+                         EpdFontFamily::Style style = EpdFontFamily::REGULAR) {
+  for (const char* s = text; s && *s;) {
+    const char* nl = strchr(s, '\n');
+    const size_t n = nl ? (size_t)(nl - s) : strlen(s);
+    char line[128];
+    snprintf(line, sizeof(line), "%.*s", (int)n, s);
+    drawClippedText(r, font, x, y, line, maxW, tc, style);
+    y += pitch;
+    s = nl ? nl + 1 : s + n;
+  }
+  return y;
 }
 
 // The note has unsaved text the card does not hold (input_handler.h, editorSdWarn): the card is gone, or it is there
@@ -1291,40 +1312,21 @@ static void drawSdWarning(GfxRenderer& r, HalGPIO& gpio) {
   const bool tc = !darkMode;
   if (darkMode) clippedFillRect(r, 0, 0, sw, r.getScreenHeight(), true);
   const bool gone = sdLost();
-  drawScreenHeader(r, gpio, gone ? "SD card removed" : "Note not saved", tc);
+  drawScreenHeader(r, gpio, tr(gone ? StrId::SD_CARD_REMOVED : StrId::NOTE_NOT_SAVED), tc);
   const int lhL = r.getLineHeight(LIST_FONT_L);
   const int lh = r.getLineHeight(FONT_UI) + 6;
   int y = HDR_H + 30;
-  drawClippedText(r, LIST_FONT_L, 20, y, gone ? "Put the SD card back" : "The SD card did not save it", sw - 40, tc,
+  drawClippedText(r, LIST_FONT_L, 20, y, tr(gone ? StrId::PUT_SD_BACK : StrId::SD_DID_NOT_SAVE), sw - 40, tc,
                   EpdFontFamily::BOLD);
   y += lhL + 18;
-  static const char* kGone[] = {"Your note is kept in memory for now and",
-                                "saves as soon as the card is back.",
-                                "",
-                                "Everything written since the card was",
-                                "removed is lost if the device turns off."};
-  static const char* kFailed[] = {"Your note is kept in memory for now.",
-                                  "The card may be full or failing: free",
-                                  "some space, then save again (Ctrl+S).",
-                                  "",
-                                  "Unsaved text is lost if the device turns off."};
-  const char* const* body = gone ? kGone : kFailed;
-  for (int i = 0; i < 5; i++) {
-    const char* line = body[i];
-    drawClippedText(r, FONT_UI, 20, y, line, sw - 40, tc);
-    y += lh;
-  }
+  y = drawTextLines(r, FONT_UI, 20, y, lh, tr(gone ? StrId::SD_GONE_BODY : StrId::SD_FAILED_BODY), sw - 40, tc);
   if (editorSdWarn == 2 || editorSdWarn == 3) {
     y += lh / 2;
-    drawClippedText(r, FONT_UI, 20, y,
-                    editorSdWarn == 2 ? "Hold the power button again to turn off" : "Hold Back again to restart",
-                    sw - 40, tc, EpdFontFamily::BOLD);
-    y += lh;
-    drawClippedText(r, FONT_UI, 20, y, "anyway. That text will be lost.", sw - 40, tc, EpdFontFamily::BOLD);
-    y += lh;
+    y = drawTextLines(r, FONT_UI, 20, y, lh, tr(editorSdWarn == 2 ? StrId::SD_POWER_AGAIN : StrId::SD_BACK_AGAIN), sw - 40,
+                      tc, EpdFontFamily::BOLD);
   }
   y += lh;
-  drawClippedText(r, FONT_UI, 20, y, CLASSIC ? "Press any button to go back to writing." : "Press any key to go back to writing.",
+  drawClippedText(r, FONT_UI, 20, y, CLASSIC ? tr(StrId::SD_ANY_BUTTON) : "Press any key to go back to writing.",
                   sw - 40, tc);
 }
 
@@ -1393,7 +1395,7 @@ void drawTextEditor(GfxRenderer& renderer, HalGPIO& gpio) {
     if (totalPages < 1) totalPages = 1;
 
     char pageStr[16];
-    snprintf(pageStr, sizeof(pageStr), "Pg %d/%d", currentPage + 1, totalPages);
+    snprintf(pageStr, sizeof(pageStr), tr(StrId::PAGE_FMT), currentPage + 1, totalPages);
     int textAreaTop = drawEditorHeader(renderer, gpio, sw, tc, pageStr);
 
     int textAreaBottom = sh - 5;
@@ -1484,7 +1486,7 @@ void drawRenameScreen(GfxRenderer& renderer, HalGPIO& gpio) {
 
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
 
-  drawScreenHeader(renderer, gpio, "Note title", tc);
+  drawScreenHeader(renderer, gpio, tr(StrId::NOTE_TITLE), tc);
 
   const int lhB = renderer.getLineHeight(LIST_FONT_B);
   const int boxY = HDR_H + 18;
@@ -1497,11 +1499,11 @@ void drawRenameScreen(GfxRenderer& renderer, HalGPIO& gpio) {
   if (cursorX + 2 < sw - 14) renderer.fillRect(cursorX, boxY + 12, 2, lhB, tc);
 
   drawClippedText(renderer, FONT_UI, 14, boxY + boxH + 14,
-                  "Type the title on a Bluetooth keyboard.", sw - 28, tc);
+                  tr(StrId::TYPE_TITLE), sw - 28, tc);
   // The note's format (work order 1.10): Enter saves as renameExt; the two Save buttons pick either.
   drawClippedText(renderer, FONT_UI, 14, boxY + boxH + 14 + renderer.getLineHeight(FONT_UI) + 8,
-                  strcmp(renameExt, ".md") == 0 ? (CLASSIC ? "Enter saves as .md. Up/Down: .txt" : "Enter saves as .md.")
-                                                : (CLASSIC ? "Enter saves as .txt. Up/Down: .md" : "Enter saves as .txt."),
+                  strcmp(renameExt, ".md") == 0 ? (CLASSIC ? tr(StrId::SAVE_AS_MD_KEYS) : "Enter saves as .md.")
+                                                : (CLASSIC ? tr(StrId::SAVE_AS_TXT_KEYS) : "Enter saves as .txt."),
                   sw - 28, tc);
 
   const BarButton bar[4] = {{"Cancel", true}, {"Save .txt", true}, {"Save .md", true}, {nullptr, false}};

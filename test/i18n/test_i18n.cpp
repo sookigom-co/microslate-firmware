@@ -1,4 +1,5 @@
 // Host tests for the UI string table (src/i18n.h) against the real UI fonts. Run with: sh test/run-host-tests.sh
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -145,10 +146,267 @@ static void testGlyphs() {
   }
 }
 
+// ---- Widths: a Korean string drawn in a fixed box must fit it, so it is never cut to "...". ----
+
+enum Font { UI, SMALL, BODY };
+static const EpdFontFamily& family(Font f) { return f == UI ? kUi : f == SMALL ? kSmall : kBody; }
+
+// A box on the X4 (classic layout): screen width 480 in portrait, 800 in landscape. The widths copy the expressions
+// in ui_renderer.cpp. kClipped: the box is narrower than any wording (English is cut there too); see the SOO-816 report.
+static constexpr int kClipped = -1;
+struct Slot {
+  StrId id;
+  Font font;
+  bool bold;
+  int portrait;
+  int landscape;
+  const char* arg;   // each %s becomes this; each number becomes 99 (or 59 for %02u)
+};
+
+static std::string expand(const char* f, const char* arg) {
+  std::string out;
+  for (const char* p = f; *p; p++) {
+    if (*p != '%') { out += *p; continue; }
+    if (p[1] == '%') { out += '%'; p++; continue; }
+    const char* q = p + 1;
+    while (*q && strchr("-+ #0123456789.hlLzjt", *q)) q++;
+    if (*q == 's') out += arg ? arg : "";
+    else out += (q - p >= 3 && p[1] == '0') ? "59" : "99";
+    p = q;
+  }
+  return out;
+}
+
+static int textWidth(Font f, bool bold, const std::string& s) {
+  int w = 0, h = 0;
+  family(f).getTextDimensions(s.c_str(), &w, &h, bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+  return w;
+}
+
+static constexpr int P = 480, L = 800;   // screen widths
+static const Slot kSlots[] = {
+    // Header title: drawScreenHeader, FONT_SMALL bold, sw - 90.
+    {StrId::NOTES, SMALL, true, P - 90, L - 90, nullptr},
+    {StrId::DELETE_NOTES, SMALL, true, P - 90, L - 90, nullptr},
+    {StrId::NOTE_TITLE, SMALL, true, P - 90, L - 90, nullptr},
+    {StrId::SD_CARD_REMOVED, SMALL, true, P - 90, L - 90, nullptr},
+    {StrId::NOTE_NOT_SAVED, SMALL, true, P - 90, L - 90, nullptr},
+    // Main menu: keyboard status (drawBleStatus, sw - 14 - 5) and cards (cw - 50).
+    {StrId::KB_CONNECTED, SMALL, false, P - 19, L - 19, nullptr},
+    {StrId::KB_DISCONNECTED, SMALL, false, P - 19, L - 19, nullptr},
+    {StrId::SCANNING, SMALL, false, P - 19, L - 19, nullptr},
+    {StrId::CONNECTING, SMALL, false, P - 19, L - 19, nullptr},
+    {StrId::NOTES, UI, false, P - 50, L - 50, nullptr},
+    {StrId::TRANSFER, UI, false, P - 50, L - 50, nullptr},
+    {StrId::SYNC, UI, false, P - 50, L - 50, nullptr},
+    {StrId::SETTINGS, UI, false, P - 50, L - 50, nullptr},
+    // Button strip: "< Back" in a half (w - 20) and the confirm hint (FONT_SMALL, sw - 20).
+    {StrId::BACK, UI, false, (P - 10) / 2 - 3 - 20 - 20, (L - 10) / 2 - 3 - 20 - 20, nullptr},
+    {StrId::HINT_SELECT_ANY_FMT, SMALL, false, P - 20, L - 20, "삭제"},
+    // Notes list: confirm prompt (sw - 40), "+ New note" (cw - 40 with the slider), empty list, key guide (sw - 20).
+    {StrId::DELETE_THIS_NOTE, UI, true, P - 40, L - 40, nullptr},
+    {StrId::DELETE_N_NOTES_FMT, UI, true, P - 40, L - 40, nullptr},
+    {StrId::CANNOT_UNDO, UI, false, P - 40, L - 40, nullptr},
+    {StrId::HINT_SELECT_SEVERAL, UI, true, P - 40, L - 40, nullptr},
+    {StrId::NEW_NOTE_ROW, UI, true, P - 14 - 40, L - 14 - 40, nullptr},
+    {StrId::NO_SD_CARD_NOTES, UI, false, P - 40, L - 40, nullptr},
+    {StrId::NO_NOTES_YET, UI, false, P - 40, L - 40, nullptr},
+    {StrId::HINT_DELETE_MODE_FMT, SMALL, false, P - 20, L - 20, nullptr},
+    {StrId::HINT_NOTE_KEYS, SMALL, false, kClipped, L - 20, nullptr},
+    {StrId::HINT_NEW_NOTE_KEYS, SMALL, false, P - 20, L - 20, nullptr},
+    // Editor: find bar (sw - 100), editor menu (box min(sw - 24, 560): title w - 32, labels w / 2 - 20, hint w - 32).
+    {StrId::FIND_FMT, UI, false, P - 100, L - 100, ""},
+    {StrId::EDITOR, UI, true, P - 24 - 32, 560 - 32, nullptr},
+    {StrId::SET_WRITING_MODE, UI, true, (P - 24) / 2 - 20, 560 / 2 - 20, nullptr},
+    {StrId::SET_FONT_SIZE, UI, true, (P - 24) / 2 - 20, 560 / 2 - 20, nullptr},
+    {StrId::SET_WORD_COUNT, UI, true, (P - 24) / 2 - 20, 560 / 2 - 20, nullptr},
+    {StrId::SET_FOCUS_MODE, UI, true, (P - 24) / 2 - 20, 560 / 2 - 20, nullptr},
+    {StrId::SET_LAYOUT, UI, true, (P - 24) / 2 - 20, 560 / 2 - 20, nullptr},
+    {StrId::SHORTCUTS, UI, true, (P - 24) / 2 - 20, 560 / 2 - 20, nullptr},
+    {StrId::HINT_EDITOR_MENU, SMALL, false, P - 24 - 32, 560 - 32, nullptr},
+    // Shortcuts page: key column keyW - 8 = 162; text colW - keyW - 8 (one column in portrait, two in landscape).
+    {StrId::SHORTCUTS, UI, true, P - 24 - 32, L - 24 - 32, nullptr},
+    {StrId::SC_SHIFT_ARROWS, UI, true, 162, 162, nullptr},
+    {StrId::SC_THIS_MENU, UI, false, 246, 194, nullptr},
+    {StrId::SC_SAVE, UI, false, 246, 194, nullptr},
+    {StrId::SC_UNDO, UI, false, 246, 194, nullptr},
+    {StrId::SC_REDO, UI, false, 246, 194, nullptr},
+    {StrId::SC_SELECT_ALL, UI, false, 246, 194, nullptr},
+    {StrId::SC_CLIPBOARD, UI, false, 246, 194, nullptr},
+    {StrId::SC_FIND, UI, false, 246, 194, nullptr},
+    {StrId::SC_RENAME, UI, false, 246, 194, nullptr},
+    {StrId::SC_TYPEWRITER, UI, false, 246, 194, nullptr},
+    {StrId::SC_PAGINATION, UI, false, 246, 194, nullptr},
+    {StrId::SC_FOCUS, UI, false, 246, 194, nullptr},
+    {StrId::SC_WORD_COUNT, UI, false, 246, 194, nullptr},
+    {StrId::SC_NEXT_LAYOUT, UI, false, 246, 194, nullptr},
+    {StrId::SC_SELECT_TEXT, UI, false, 246, 194, nullptr},
+    {StrId::SC_INDENT, UI, false, 246, 194, nullptr},
+    {StrId::SC_TRANSFER_EXIT, UI, false, 246, 194, nullptr},
+    {StrId::SC_HANGUL, UI, false, 246, 194, nullptr},
+    {StrId::HINT_SHORTCUTS_BACK, SMALL, false, P - 24 - 32, L - 24 - 32, nullptr},
+    // Exit prompt: buttons bw - 8 (bw = min(150, (sw - 88) / 3)), hint w - 16.
+    {StrId::TRANSFER, UI, true, (P - 88) / 3 - 8, 150 - 8, nullptr},
+    {StrId::EXIT, UI, true, (P - 88) / 3 - 8, 150 - 8, nullptr},
+    {StrId::BACK, UI, true, (P - 88) / 3 - 8, 150 - 8, nullptr},
+    {StrId::HINT_EXIT_PROMPT, SMALL, false, 3 * ((P - 88) / 3) + 64 - 16, 3 * 150 + 64 - 16, nullptr},
+    // SD card warning (sw - 40).
+    {StrId::PUT_SD_BACK, UI, true, P - 40, L - 40, nullptr},
+    {StrId::SD_DID_NOT_SAVE, UI, true, P - 40, L - 40, nullptr},
+    {StrId::SD_GONE_BODY, UI, false, P - 40, L - 40, nullptr},
+    {StrId::SD_FAILED_BODY, UI, false, P - 40, L - 40, nullptr},
+    {StrId::SD_POWER_AGAIN, UI, true, P - 40, L - 40, nullptr},
+    {StrId::SD_BACK_AGAIN, UI, true, P - 40, L - 40, nullptr},
+    {StrId::SD_ANY_BUTTON, UI, false, P - 40, L - 40, nullptr},
+    // Note title screen (sw - 28).
+    {StrId::TYPE_TITLE, UI, false, P - 28, L - 28, nullptr},
+    {StrId::SAVE_AS_MD_KEYS, UI, false, P - 28, L - 28, nullptr},
+    {StrId::SAVE_AS_TXT_KEYS, UI, false, P - 28, L - 28, nullptr},
+};
+
+static void testWidths() {
+  int clipped = 0;
+  for (const Slot& s : kSlots) {
+    const std::string text = expand(trIn(Language::KOREAN, s.id), s.arg);
+    for (size_t at = 0; at <= text.size();) {   // each line of a hand-wrapped string
+      size_t nl = text.find('\n', at);
+      if (nl == std::string::npos) nl = text.size();
+      const int w = textWidth(s.font, s.bold, text.substr(at, nl - at));
+      for (int box : {s.portrait, s.landscape}) {
+        if (box == kClipped) { clipped++; continue; }
+        if (w > box) printf("  too wide: %s is %d px in a %d px box\n", kIds[static_cast<int>(s.id)], w, box);
+        CHECK(w <= box);
+      }
+      at = nl + 1;
+    }
+  }
+  CHECK(expand("%s 외 %d개 %02u", "a") == "a 외 99개 59");
+  printf("%d boxes, %d known to clip\n", (int)(sizeof(kSlots) / sizeof(kSlots[0])), clipped);
+}
+
+// ---- Buffers: the Korean text, with its arguments at their longest, fits the buffer it is formatted into. ----
+
+struct Buf {
+  StrId id;
+  int size;      // the buffer, in bytes
+  int sBytes;    // the longest %s argument
+  int digits;    // the longest number
+};
+
+static std::string expandMax(const char* f, int sBytes, int digits) {
+  std::string out;
+  for (const char* p = f; *p; p++) {
+    if (*p != '%') { out += *p; continue; }
+    if (p[1] == '%') { out += '%'; p++; continue; }
+    const char* q = p + 1;
+    while (*q && strchr("-+ #0123456789.hlLzjt", *q)) q++;
+    out += std::string(*q == 's' ? sBytes : digits, *q == 's' ? 'x' : '9');
+    p = q;
+  }
+  return out;
+}
+
+static const Buf kBufs[] = {
+    // ui_renderer.cpp
+    {StrId::HINT_SELECT_ANY_FMT, 64, 6, 0},     // hint, button labels
+    {StrId::DELETE_THIS_NOTE, 40, 0, 0},        // question
+    {StrId::DELETE_N_NOTES_FMT, 40, 0, 4},
+    {StrId::NOTE_AND_MORE_FMT, 40 + 24, 39, 4}, // subject, a title
+    {StrId::HINT_DELETE_MODE_FMT, 96, 0, 4},    // hint
+    {StrId::HINT_NOTE_KEYS, 96, 0, 0},
+    {StrId::HINT_NEW_NOTE_KEYS, 96, 0, 0},
+    {StrId::NOTE_FULL, 24, 0, 0},               // wcBuf
+    {StrId::WORDS_FMT, 24, 0, 6},
+    {StrId::PAGE_FMT, 16, 0, 4},                // pageStr
+    {StrId::FIND_FMT, 72, 48, 0},               // line, the find query
+    {StrId::CLOUD_SYNCING_FMT, 40, 12, 0},      // syncing, a cloud name
+    {StrId::SEARCHING_FMT, 48, 3, 0},           // scanningStr, dots
+    {StrId::FOUND_FMT, 32, 0, 3},               // foundStr
+    {StrId::DEVICES_FMT, 40, 0, 3},             // countStr
+    {StrId::KEYBOARDS_COUNT_FMT, 40, 0, 3},
+    {StrId::DEVICES_OF_FMT, 40, 0, 3},
+    {StrId::CONNECTING, 24, 0, 0},              // rightStr
+    {StrId::CONNECTED, 24, 0, 0},
+    {StrId::SHOW_OTHER_FMT, 40, 0, 3},          // toggleStr
+    {StrId::SHOW_KB_ONLY, 40, 0, 0},
+    {StrId::HIDE_UNNAMED, 40, 0, 0},
+    {StrId::LAYED_ONE_KEY_FMT, 96, 39, 3},      // sub, the layout name
+    {StrId::LAYED_KEYS_FMT, 96, 39, 3},
+    {StrId::LAYED_KEY_FMT, 64, 15, 0},          // keyLine, a key name
+    {StrId::LAYED_KEY_CHANGED_FMT, 64, 15, 0},
+    {StrId::LAYED_NOTHING, 40, 0, 0},           // val
+    {StrId::LAYED_SPACE, 24, 0, 0},             // shown
+    {StrId::LAYED_ACCENT_FMT, 40, 23, 0},       // val, shown
+    {StrId::LAYED_TYPE_HINT_FMT, 80, 27, 0},    // hint, a row name ("Shift+AltGr+" and a key name)
+    {StrId::FORGET_IT, 40, 0, 0},               // val
+    // input_handler.cpp: layoutEdMessage, a row name and what it types
+    {StrId::LAYED_NOT_A_CHAR, 96, 0, 0},
+    {StrId::SAVE_SD_FAILED, 96, 0, 0},
+    {StrId::LAYED_TYPES_NOTHING_FMT, 96, 27, 0},
+    {StrId::LAYED_NOW_TYPES_FMT, 96, 27, 0},
+    {StrId::LAYED_NOW_TYPES_HIDDEN_FMT, 96, 27, 0},
+    {StrId::LAYED_NOT_CHANGED_FMT, 96, 27, 0},
+    {StrId::LAYED_RESET_TYPES_FMT, 96, 27, 0},
+    {StrId::LAYED_RESET_FMT, 96, 27, 0},
+    // settings_menu.cpp: the value column (val[40]); ble_keyboard.cpp: "%+d dBm" and a tag in 20 bytes
+    {StrId::LAYOUT_PROBLEMS_FMT, 40, 12, 0},
+    {StrId::KEYBOARDS_FMT, 40, 0, 3},
+    {StrId::KEYS_CHANGED_FMT, 40, 0, 3},
+    {StrId::TRIED_FIRST, 40, 0, 0},
+    {StrId::BLE_TX_BATTERY, 20 - 7, 0, 0},
+    {StrId::BLE_TX_MAX, 20 - 7, 0, 0},
+};
+
+static void testBuffers() {
+  for (const Buf& b : kBufs) {
+    for (Language lang : {Language::ENGLISH, Language::KOREAN}) {
+      const size_t n = expandMax(trIn(lang, b.id), b.sBytes, b.digits).size();
+      if (n + 1 > static_cast<size_t>(b.size))
+        printf("  too long: %s needs %zu bytes, the buffer has %d\n", kIds[static_cast<int>(b.id)], n + 1, b.size);
+      CHECK(n + 1 <= static_cast<size_t>(b.size));
+    }
+  }
+}
+
+// A hand-wrapped Korean string has no more lines than the English one, so the screen keeps its height.
+static void testLineCounts() {
+  for (int i = 0; i < kCount; i++) {
+    const std::string en = trIn(Language::ENGLISH, static_cast<StrId>(i));
+    const std::string ko = trIn(Language::KOREAN, static_cast<StrId>(i));
+    CHECK(std::count(ko.begin(), ko.end(), '\n') <= std::count(en.begin(), en.end(), '\n'));
+    // Each line fits the 128-byte line buffer of drawTextLines and drawCloudNotice.
+    for (size_t at = 0; at <= ko.size();) {
+      size_t nl = ko.find('\n', at);
+      if (nl == std::string::npos) nl = ko.size();
+      CHECK(nl - at < 128);
+      at = nl + 1;
+    }
+  }
+}
+
+// Hangul in FONT_SMALL comes from RIDIBatang 12: it starts no higher than the line top and ends at most 1 px under the
+// line height, which the screens with stacked small lines allow for.
+static void testSmallHeight() {
+  const EpdFontData* small = kSmall.getData();
+  int top = -100, bottom = 100;
+  for (uint32_t cp = 0xAC00; cp <= 0xD7A3; cp++) {
+    const EpdGlyph* g = kSmall.getGlyph(cp);
+    if (!g) continue;
+    top = std::max(top, static_cast<int>(g->top));
+    bottom = std::min(bottom, g->top - g->height);
+  }
+  CHECK(top <= small->ascender);
+  CHECK(small->ascender - bottom <= small->advanceY + 1);
+}
+
 int main() {
   testTable();
   testLanguage();
   testGlyphs();
+  testWidths();
+  testBuffers();
+  testLineCounts();
+  testSmallHeight();
   printf("%d strings, %d checks, %d failed\n", kCount, g_checks, g_fail);
   return g_fail ? 1 : 0;
 }

@@ -46,8 +46,8 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(CANNOT_UNDO,         "This cannot be undone.", "되돌릴 수 없습니다.") \
   X(HINT_SELECT_SEVERAL, "Space: select several notes", "Space: 노트 여러 개 고르기") \
   X(NEW_NOTE_ROW,        "+  New note",     "+  새 노트") \
-  X(NO_SD_CARD_NOTES,    "No SD card found. Insert one to see your notes.", "SD 카드가 없습니다. 넣으면 노트가 보입니다.") \
-  X(NO_NOTES_YET,        "No notes yet. Tap New note to start writing.", "아직 노트가 없습니다. 새 노트로 시작하세요.") \
+  X(NO_SD_CARD_NOTES,    "No SD card found. Insert one to see your notes.", "SD 카드 없음. 넣으면 노트가 보입니다.") \
+  X(NO_NOTES_YET,        "No notes yet. Tap New note to start writing.", "노트가 없습니다. 새 노트로 시작하세요.") \
   X(HINT_DELETE_MODE_FMT, "Enter tick   Back: delete ticked (%d)   Ctrl+A all", "Enter 표시  뒤로: 삭제 (%d)  Ctrl+A 전체") \
   X(HINT_NOTE_KEYS,      "Enter open   Hold/Space select   Delete   Ctrl+N rename   Ctrl+T transfer   Esc back", "Enter 열기  길게/Space 고르기  Delete  Ctrl+N 이름  Ctrl+T 전송  Esc 뒤로") \
   X(HINT_NEW_NOTE_KEYS,  "Enter new note   Esc back", "Enter 새 노트   Esc 뒤로") \
@@ -88,9 +88,9 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(PUT_SD_BACK,         "Put the SD card back", "SD 카드를 다시 넣으세요") \
   X(SD_DID_NOT_SAVE,     "The SD card did not save it", "SD 카드에 저장되지 않았습니다") \
   X(SD_GONE_BODY,        "Your note is kept in memory for now and\nsaves as soon as the card is back.\n\nEverything written since the card was\nremoved is lost if the device turns off.", "노트는 지금 메모리에 있고,\n카드를 다시 넣으면 바로 저장됩니다.\n\n카드를 뺀 뒤에 쓴 글은\n기기가 꺼지면 사라집니다.") \
-  X(SD_FAILED_BODY,      "Your note is kept in memory for now.\nThe card may be full or failing: free\nsome space, then save again (Ctrl+S).\n\nUnsaved text is lost if the device turns off.", "노트는 지금 메모리에 있습니다.\n카드가 가득 찼거나 고장일 수 있습니다.\n공간을 비운 뒤 다시 저장하세요 (Ctrl+S).\n\n저장하지 않은 글은 기기가 꺼지면 사라집니다.") \
+  X(SD_FAILED_BODY,      "Your note is kept in memory for now.\nThe card may be full or failing: free\nsome space, then save again (Ctrl+S).\n\nUnsaved text is lost if the device turns off.", "노트는 지금 메모리에 있습니다.\n카드가 가득 찼거나 고장일 수 있습니다.\n공간을 비운 뒤 다시 저장하세요 (Ctrl+S).\n\n저장하지 않은 글은 꺼지면 사라집니다.") \
   X(SD_POWER_AGAIN,      "Hold the power button again to turn off\nanyway. That text will be lost.", "전원 버튼을 다시 길게 누르면 꺼집니다.\n그 글은 사라집니다.") \
-  X(SD_BACK_AGAIN,       "Hold Back again to restart\nanyway. That text will be lost.", "뒤로 버튼을 다시 길게 누르면 다시 시작합니다.\n그 글은 사라집니다.") \
+  X(SD_BACK_AGAIN,       "Hold Back again to restart\nanyway. That text will be lost.", "뒤로 버튼을 다시 길게 누르면\n다시 시작합니다. 그 글은 사라집니다.") \
   X(SD_ANY_BUTTON,       "Press any button to go back to writing.", "아무 버튼이나 누르면 쓰기로 돌아갑니다.") \
   /* note title */ \
   X(NOTE_TITLE,          "Note title",      "노트 제목") \
@@ -206,9 +206,9 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(LAYED_NOT_A_CHAR,    "That is not a character it can type", "입력할 수 없는 글자입니다") \
   X(LAYED_TYPES_NOTHING_FMT, "%s types nothing now", "%s: 이제 아무것도 입력하지 않습니다") \
   X(LAYED_NOW_TYPES_FMT, "%s now types %s", "%s: 이제 %s 입력") \
-  X(LAYED_NOW_TYPES_HIDDEN_FMT, "%s now types %s (the screen cannot show it)", "%s: 이제 %s 입력 (화면에 표시할 수 없음)") \
+  X(LAYED_NOW_TYPES_HIDDEN_FMT, "%s now types %s (the screen cannot show it)", "%s: 이제 %s 입력 (표시 불가)") \
   X(LAYED_NOT_CHANGED_FMT, "%s is not changed, nothing to reset", "%s: 바꾸지 않아 되돌릴 것이 없습니다") \
-  X(LAYED_RESET_TYPES_FMT, "%s is back to normal: types %s", "%s: 원래대로 돌아왔습니다 (%s 입력)") \
+  X(LAYED_RESET_TYPES_FMT, "%s is back to normal: types %s", "%s: 원래대로 (%s 입력)") \
   X(LAYED_RESET_FMT,     "%s is back to normal", "%s: 원래대로 돌아왔습니다") \
   /* wi-fi */ \
   X(ADD_WIFI,            "Add Wi-Fi",       "Wi-Fi 추가") \
