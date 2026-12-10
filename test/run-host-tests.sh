@@ -22,6 +22,7 @@ run editor_history -O1 -I src test/editor/test_history.cpp src/edit_history.cpp
 run editor_note_format -O1 -I src test/editor/test_note_format.cpp src/note_format.cpp
 run font -I lib/EpdFont -I lib/Utf8 test/font/test_font_fallback.cpp lib/EpdFont/EpdFont.cpp lib/EpdFont/EpdFontFamily.cpp lib/Utf8/Utf8.cpp
 run utf8 -I lib/Utf8 -I src test/font/test_utf8.cpp lib/Utf8/Utf8.cpp src/editor_layout.cpp
+run hangul -I src test/hangul/test_hangul_ime.cpp src/hangul_ime.cpp
 run hid -I lib/HidCore test/hid/test_hid_core.cpp lib/HidCore/HidCore.cpp
 run keymap -I lib/Keymap test/keymap/test_keymap.cpp lib/Keymap/Keymap.cpp
 run sleep -I src/sleep test/sleep/test_sleep.cpp src/sleep/sleep_rules.cpp
