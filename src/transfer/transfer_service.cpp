@@ -1,8 +1,10 @@
 #include "transfer_service.h"
 
 #include "transfer_page.h"
+#include "transfer_page_ko.h"
 #include <GfxRenderer.h>
 #include "sleep_page.h"
+#include "sleep_page_ko.h"
 #include "../sleep/sleep_rules.h"
 #include "../sleep/sleep_screen.h"
 #include "transfer_rules.h"
@@ -257,11 +259,16 @@ void handleRequest() {
     }
   }
   switch (r.route) {
-    case Route::Page:
+    case Route::Page: {
+      // The page in the device's language (sizeof - 1: without the final 0).
+      const bool ko = getLanguage() == Language::KOREAN;
+      const char* page = g_picture ? (ko ? kSleepPageKo : kSleepPage) : (ko ? kTransferPageKo : kTransferPage);
+      const size_t len = g_picture ? (ko ? sizeof(kSleepPageKo) : sizeof(kSleepPage))
+                                   : (ko ? sizeof(kTransferPageKo) : sizeof(kTransferPage));
       g_server->sendHeader("Cache-Control", "no-store");
-      if (g_picture) g_server->send_P(200, "text/html; charset=utf-8", kSleepPage, sizeof(kSleepPage) - 1);
-      else g_server->send_P(200, "text/html; charset=utf-8", kTransferPage, sizeof(kTransferPage) - 1);
+      g_server->send_P(200, "text/html; charset=utf-8", page, len - 1);
       return;
+    }
     case Route::List: if (g_picture) sendPictureInfo(); else sendList(); return;
     case Route::Note: if (g_picture) break; sendNote(r.index); return;
     case Route::NoCode: redirectToPage(); return;

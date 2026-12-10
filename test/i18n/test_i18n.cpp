@@ -8,6 +8,10 @@
 #include "EpdFont.h"
 #include "EpdFontFamily.h"
 #include "i18n.h"
+#include "transfer/sleep_page.h"
+#include "transfer/sleep_page_ko.h"
+#include "transfer/transfer_page.h"
+#include "transfer/transfer_page_ko.h"
 
 #include <builtinFonts/notosans_12_bold.h>
 #include <builtinFonts/notosans_12_regular.h>
@@ -750,6 +754,43 @@ static void testSmallHeight() {
   CHECK(small->ascender - bottom <= small->advanceY + 1);
 }
 
+// ---- Browser pages: the Korean copy has the same element ids, request paths and script names as the English one. ----
+
+// Every word that follows `before` and ends at `end`, in page order.
+static std::vector<std::string> after(const std::string& page, const char* before, char end) {
+  std::vector<std::string> out;
+  const size_t n = strlen(before);
+  for (size_t at = page.find(before); at != std::string::npos; at = page.find(before, at + n)) {
+    const size_t from = at + n, to = page.find(end, from);
+    if (to == std::string::npos) continue;
+    const std::string w = page.substr(from, to - from);
+    out.push_back(w.substr(0, w.find('"')));   // a path inside a link ends at its closing quote
+  }
+  return out;
+}
+
+static void comparePages(const char* en, const char* ko, int minIds) {
+  const std::string e = en, k = ko;
+  CHECK(e.find("<html lang=\"en\">") != std::string::npos);
+  CHECK(k.find("<html lang=\"ko\">") != std::string::npos);
+  int ids = 0;
+  for (const auto& w : {std::make_pair("id=\"", '"'), std::make_pair("for=\"", '"'), std::make_pair("$('", '\''),
+                        std::make_pair("getElementById('", '\''), std::make_pair("base+'", '\''),
+                        std::make_pair("function ", '('), std::make_pair("const ", '='), std::make_pair("class=\"", '"')}) {
+    const auto a = after(e, w.first, w.second), b = after(k, w.first, w.second);
+    if (a != b) printf("  pages differ after %s\n", w.first);
+    CHECK(a == b);
+    if (w.first[0] == 'i' || w.first[0] == '$') ids += (int)a.size();
+  }
+  CHECK(ids >= minIds);   // the scan found the ids at all
+  CHECK(strstr(ko, "\xEB\xB6\x88\xEB\x9F\xAC\xEC\x98\xA4\xEB\x8A\x94") != nullptr);   // "불러오는": the copy is translated
+}
+
+static void testPages() {
+  comparePages(kTransferPage, kTransferPageKo, 3);
+  comparePages(kSleepPage, kSleepPageKo, 10);
+}
+
 int main() {
   testTable();
   testLanguage();
@@ -760,6 +801,7 @@ int main() {
   testSharedLines();
   testLineCounts();
   testSmallHeight();
+  testPages();
   printf("%d strings, %d checks, %d failed\n", kCount, g_checks, g_fail);
   return g_fail ? 1 : 0;
 }
