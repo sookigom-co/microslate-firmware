@@ -769,26 +769,30 @@ static void testSmallHeight() {
   CHECK(small->ascender - bottom <= small->advanceY + 1);
 }
 
-// Classic settings tab names stay clear of the 1 px frame (rows 0, TAB_H) and the focus frame outside the strip.
+// X4 settings tabs (drawSettingsTabs): names keep kGap blank rows inside the frame; the list keeps its rows.
 static void testTabStrip() {
-  constexpr int kTabH = 26, kFocusOut = 2, kFocusThick = kFocusOut + 1;
+  constexpr int kTabH = 30, kGap = 2, kListGap = 5, kHdrH = 36, kPitch = 30, kBarH = 34, kBarMargin = 4;
   const EpdFontData* small = kSmall.getData();
   const int baseline = (kTabH - small->advanceY) / 2 + small->ascender;
-  const int topFree = std::max(1, kFocusThick - kFocusOut);
-  const int bottomFree = std::min(kTabH - 1, kTabH + kFocusOut - kFocusThick);
-  for (StrId id : {StrId::TAB_EDITOR, StrId::TAB_WIFI, StrId::TAB_BLUETOOTH, StrId::TAB_KEYBOARD, StrId::TAB_DISPLAY}) {
-    for (auto style : {EpdFontFamily::REGULAR, EpdFontFamily::BOLD}) {
-      const unsigned char* p = reinterpret_cast<const unsigned char*>(trIn(Language::KOREAN, id));
-      while (*p) {
-        const EpdGlyph* g = kSmall.getGlyph(static_cast<uint32_t>(nextCodePoint(p)), style);
-        if (!g || !g->height) continue;
-        const int first = baseline - g->top, last = first + g->height - 1;
-        if (first < topFree || last > bottomFree)
-          printf("  tab %s: ink on rows %d-%d\n", kIds[static_cast<int>(id)], first, last);
-        CHECK(first >= topFree && last <= bottomFree);
+  for (Language lang : {Language::ENGLISH, Language::KOREAN}) {
+    for (StrId id : {StrId::TAB_EDITOR, StrId::TAB_WIFI, StrId::TAB_BLUETOOTH, StrId::TAB_KEYBOARD, StrId::TAB_DISPLAY}) {
+      for (auto style : {EpdFontFamily::REGULAR, EpdFontFamily::BOLD}) {
+        const unsigned char* p = reinterpret_cast<const unsigned char*>(trIn(lang, id));
+        while (*p) {
+          const EpdGlyph* g = kSmall.getGlyph(static_cast<uint32_t>(nextCodePoint(p)), style);
+          if (!g || !g->height) continue;
+          const int first = baseline - g->top, last = first + g->height - 1;
+          if (first < 1 + kGap || last > kTabH - 1 - kGap)
+            printf("  tab %s: ink on rows %d-%d\n", kIds[static_cast<int>(id)], first, last);
+          CHECK(first >= 1 + kGap && last <= kTabH - 1 - kGap);
+        }
       }
     }
   }
+  // listGeom(): rows = (bar top - 6 - list top + 1) / pitch, for portrait (800) and landscape (480).
+  const int top = kHdrH + 6 + kTabH + kListGap;
+  CHECK((800 - kBarH - kBarMargin - 6 - top + 1) / kPitch == 22);
+  CHECK((480 - kBarH - kBarMargin - 6 - top + 1) / kPitch == 12);
 }
 
 // Share of hotspot passwords whose portrait line is cut (earlier characters add advance, the last adds its ink).

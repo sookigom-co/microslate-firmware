@@ -1635,8 +1635,11 @@ void drawSleepPictures(GfxRenderer& renderer, HalGPIO& gpio) {
 
 // ---- Settings tabs --------------------------------------------------------------------------------------------
 
-static constexpr int TAB_H = CLASSIC ? 26 : 46;
+// Classic: 30 px leaves 2 blank rows between a Korean name (25 rows of ink) and each edge of the strip.
+static constexpr int TAB_H = CLASSIC ? 30 : 46;
 static constexpr int TAB_FOCUS_OUT = 2;   // focus frame reach outside the tab strip
+// Space between the strip and the list; classic takes 1 px less to keep 12 rows in landscape.
+static constexpr int TAB_LIST_GAP = CLASSIC ? 5 : 6;
 
 // The tab strip under the header: the open tab is filled; a heavier frame round the strip when the keys are on it.
 // A tap on a tab sends HID_KEY_TAB0 + n.
@@ -1681,7 +1684,7 @@ void drawSettingsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
   const int barFocus = (uiBarFocus >= 0 && ((uiBarMask() >> uiBarFocus) & 1)) ? uiBarFocus : -1;
   drawSettingsTabs(renderer, tc, HDR_H + 2, onTabs && barFocus < 0);
 
-  const ListGeom g = listGeom(renderer, true, LIST_ROW_PITCH, rows, 0, TAB_H + 6);
+  const ListGeom g = listGeom(renderer, true, LIST_ROW_PITCH, rows, 0, TAB_H + TAB_LIST_GAP);
   const int lhB = renderer.getLineHeight(LIST_FONT_B);
 
   // One scroll window per tab, so switching tabs never leaves a list scrolled off its top.
