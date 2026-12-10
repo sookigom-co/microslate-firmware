@@ -46,6 +46,8 @@ static int charsPerLine = 40;
 static int storedVisibleLines = 20;  // Updated by renderer each frame
 static uint16_t pxW[128];
 static int pxFallback = 0;
+static int (*pxAdvance)(uint32_t cp) = nullptr;
+static int pxFontKey = 0;
 static int pxMax = 0;  // >0: wrap by pixel width instead of character count
 static bool lineBreaksDirty = true;  // Only recompute line breaks when buffer/charsPerLine changes
 
@@ -113,6 +115,7 @@ static edlayout::WrapParams wrapParams() {
   p.pxMax = pxMax;
   p.pxW = pxW;
   p.pxFallback = pxFallback;
+  p.advance = pxAdvance;
   p.charsPerLine = charsPerLine;
   return p;
 }
@@ -677,11 +680,13 @@ void editorSetCharsPerLine(int cpl) {
   editorRecalculateLines();
 }
 
-void editorSetPixelWrap(int maxPx, const uint16_t* w128, int fallback) {
-  bool changed = maxPx != pxMax || fallback != pxFallback ||
+void editorSetPixelWrap(int maxPx, const uint16_t* w128, int fallback, int (*advance)(uint32_t cp), int fontKey) {
+  bool changed = maxPx != pxMax || fallback != pxFallback || advance != pxAdvance || fontKey != pxFontKey ||
                  (w128 && memcmp(pxW, w128, sizeof(pxW)) != 0);
   pxMax = maxPx;
   pxFallback = fallback;
+  pxAdvance = advance;
+  pxFontKey = fontKey;
   if (w128) memcpy(pxW, w128, sizeof(pxW));
   if (changed) lineBreaksDirty = true;
 }

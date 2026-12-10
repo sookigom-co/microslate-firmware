@@ -1,7 +1,7 @@
 // Host tests for the editor line layout. Run with: sh test/editor/run-on-hinton.sh
 //
 // The main check: after any edit, update() must leave exactly the table a full rebuild() gives. Random texts (words,
-// spaces, newlines, long words, 2- to 4-byte UTF-8, cut-off UTF-8 at the end) and random inserts, deletes and
+// spaces, newlines, long words, 2- to 4-byte UTF-8, Hangul, cut-off UTF-8 at the end) and random inserts, deletes and
 // replacements, in pixel and character wrapping, with narrow and wide lines, a small scratch area (so the fall-back to
 // a full layout runs) and a table that cannot grow past a ceiling.
 //
@@ -49,12 +49,16 @@ struct Table {
 
 static uint16_t g_w[128];
 
-static WrapParams params(bool px, int width) {
+// Hangul syllables 27, 28 or 29 px as in RIDIBatang 14, other code points 12 px.
+static int hangulAdvance(uint32_t cp) { return cp >= 0xAC00 && cp <= 0xD7A3 ? 27 + (int)(cp % 3) : 12; }
+
+static WrapParams params(bool px, int width, int (*advance)(uint32_t) = nullptr) {
   WrapParams p;
   if (px) {
     p.pxMax = width;
     p.pxW = g_w;
     p.pxFallback = 9;
+    p.advance = advance;
   } else {
     p.charsPerLine = width;
   }
@@ -64,7 +68,9 @@ static WrapParams params(bool px, int width) {
 static std::string randomPiece(std::mt19937& r, int maxLen) {
   static const char* bits[] = {"the", "a", "of", "writing", "MicroSlate", "x", "  ", " ", " ", " ", "\n", "\n\n",
                                "caf\xC3\xA9", "\xE2\x80\x94", "\xF0\x9F\x99\x82", "supercalifragilisticexpialidocious",
-                               "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "iiiiiiiiii", ".", ",", "don't", "\t", "\n\t"};
+                               "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "iiiiiiiiii", ".", ",", "don't", "\t", "\n\t",
+                               "\xED\x95\x9C\xEA\xB8\x80", "\xEB\x82\x98",
+                               "\xEA\xB0\x80\xEB\x82\x98\xEB\x8B\xA4\xEB\x9D\xBC\xEB\xA7\x88\xEB\xB0\x94\xEC\x82\xAC"};
   std::string s;
   const int n = (int)(r() % (unsigned)maxLen);
   while ((int)s.size() < n) s += bits[r() % (sizeof(bits) / sizeof(bits[0]))];
@@ -117,12 +123,142 @@ static void testReplacementFits() {
   CHECK(!replacementFits(524287, 0, 1, 524288));   // the S3 limit: a full 512 KB note takes no more
 }
 
+static uint16_t g_w10[128];   // every ASCII byte 10 px
+static std::vector<uint32_t> g_seen;
+
+// Latin 10 px, Hangul 20 px, anything else 10 px; records what it was asked.
+static int simpleAdvance(uint32_t cp) {
+  g_seen.push_back(cp);
+  return cp >= 0xAC00 && cp <= 0xD7A3 ? 20 : 10;
+}
+
+static std::vector<std::string> wrapLines(const std::string& text, const WrapParams& p) {
+  Table a;
+  std::vector<char> exact(text.begin(), text.end());   // no terminating zero: reading past len is an ASan error
+  rebuild(a.t, exact.data(), (int)exact.size(), p);
+  std::vector<std::string> out;
+  for (int i = 0; i < a.t.count; i++) {
+    const int end = i + 1 < a.t.count ? a.t.pos[i + 1] : (int)text.size();
+    out.push_back(text.substr((size_t)a.t.pos[i], (size_t)(end - a.t.pos[i])));
+  }
+  return out;
+}
+
+// The v2.1 wrap cases, 100 px wide: ten Latin letters or five Hangul syllables.
+static void testHangulWrap() {
+  WrapParams p;
+  p.pxMax = 100;
+  p.pxW = g_w10;
+  p.advance = simpleAdvance;
+  using V = std::vector<std::string>;
+  CHECK(wrapLines("hello world again", p) == (V{"hello ", "world ", "again"}));
+  CHECK(wrapLines("가나다 라마바사", p) == (V{"가나다 ", "라마바사"}));
+  // A word wider than the line breaks between syllables.
+  CHECK(wrapLines("가나다라마바사아자", p) == (V{"가나다라마", "바사아자"}));
+  CHECK(wrapLines("ab\n가나", p) == (V{"ab\n", "가나"}));
+  // Hangul and Latin on one line.
+  CHECK(wrapLines("한글 English 섞어", p) == (V{"한글 ", "English ", "섞어"}));
+  // Without advance() every non-ASCII character counts pxFallback.
+  WrapParams q = p;
+  q.advance = nullptr;
+  q.pxFallback = 10;
+  CHECK(wrapLines("가나다라마바사", q).size() == 1);
+}
+
+// advance() gets the code point the renderer would draw, and nothing past len is read.
+static void testCodepoints() {
+  WrapParams p;
+  p.pxMax = 1000;
+  p.pxW = g_w10;
+  p.advance = simpleAdvance;
+  g_seen.clear();
+  wrapLines("\xEA\xB0\x80" "a\xC3\xA9\xF0\x9F\x99\x82", p);
+  CHECK(g_seen == (std::vector<uint32_t>{0xAC00, 0xE9, 0x1F642}));
+  // A character cut off at the end: each byte left is measured on its own.
+  g_seen.clear();
+  CHECK(wrapLines("\xEA\xB0\x80\xEA\xB0", p).size() == 1);
+  CHECK(g_seen == (std::vector<uint32_t>{0xAC00, 0xEA, 0xB0}));
+  g_seen.clear();
+  wrapLines("\xF0\x9F\x99", p);
+  CHECK(g_seen == (std::vector<uint32_t>{0xF0, 0x9F, 0x99}));
+  // Stray continuation and invalid lead bytes stand for themselves.
+  g_seen.clear();
+  wrapLines("\x80\xFF" "a\xBF", p);
+  CHECK(g_seen == (std::vector<uint32_t>{0x80, 0xFF, 0xBF}));
+  // A cut-off character still counts toward the width (20 + 10 > 25).
+  p.pxMax = 25;
+  CHECK(wrapLines("\xEA\xB0\x80\xEA\xB0", p) == (std::vector<std::string>{"\xEA\xB0\x80", "\xEA\xB0"}));
+}
+
+static int unitWidth(const std::string& s, size_t i, size_t* next) {
+  const unsigned char c = (unsigned char)s[i];
+  const size_t n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : 4;
+  *next = i + n;
+  if (c < 0x80) return g_w[c];
+  const uint32_t cp = ((c & 0x0F) << 12) | ((s[i + 1] & 0x3F) << 6) | (s[i + 2] & 0x3F);
+  return hangulAdvance(n == 3 ? cp : 0);
+}
+
+// Real Hangul widths (27 to 29 px) on a 454 px line: no line is wider, and none ends early.
+static void testRealWidths() {
+  std::mt19937 r(11);
+  std::string text;
+  while (text.size() < 20000) {
+    const int kind = (int)(r() % 10);
+    if (kind == 0) text += "MicroSlate";
+    else if (kind == 1) text += "\n";
+    else if (kind == 2) for (int k = 0; k < 20; k++) text += "\xED\x9E\xA3";   // one word wider than the line
+    else {
+      const int n = 1 + (int)(r() % 5);
+      for (int k = 0; k < n; k++) {
+        const uint32_t cp = 0xAC00 + r() % 11172;
+        text += (char)(0xE0 | (cp >> 12));
+        text += (char)(0x80 | ((cp >> 6) & 0x3F));
+        text += (char)(0x80 | (cp & 0x3F));
+      }
+    }
+    text += " ";
+  }
+  const int pxMax = 454;
+  const std::vector<std::string> lines = wrapLines(text, params(true, pxMax, hangulAdvance));
+  bool narrow = true, full = true;
+  for (size_t l = 0; l < lines.size(); l++) {
+    const std::string& s = lines[l];
+    int w = 0, wTrim = 0, chars = 0;
+    for (size_t i = 0; i < s.size();) {
+      size_t next;
+      if (s[i] == '\n') break;
+      w += unitWidth(s, i, &next);
+      chars++;
+      if (s[i] != ' ') wTrim = w;
+      i = next;
+    }
+    if (wTrim > pxMax && chars > 1) narrow = false;
+    // A wrapped line plus the next line's first word (or character, inside a long word) is wider than the line.
+    if (l + 1 < lines.size() && (s.empty() || s.back() != '\n')) {
+      const std::string& t = lines[l + 1];
+      int add = 0;
+      for (size_t i = 0; i < t.size() && t[i] != ' ' && t[i] != '\n';) {
+        size_t next;
+        add += unitWidth(t, i, &next);
+        i = next;
+        if (s.back() != ' ') break;
+      }
+      if (w + add <= pxMax) full = false;
+    }
+  }
+  CHECK(lines.size() > 100);
+  CHECK(narrow);
+  CHECK(full);
+}
+
 static long g_edits = 0;
 
-static void fuzz(unsigned seed, bool px, int width, int scratchCap, int ceiling, int rounds) {
+static void fuzz(unsigned seed, bool px, int width, int scratchCap, int ceiling, int rounds,
+                 int (*advance)(uint32_t) = nullptr) {
   std::mt19937 r(seed);
   g_ceiling = ceiling;
-  const WrapParams p = params(px, width);
+  const WrapParams p = params(px, width, advance);
   std::string text = randomPiece(r, 400);
   Table inc;
   rebuild(inc.t, text.data(), (int)text.size(), p);
@@ -204,6 +340,10 @@ int main() {
   testTabs();
   testReplacementFits();
   testWorkStaysLocal();
+  for (int c = 0; c < 128; c++) g_w10[c] = 10;
+  testHangulWrap();
+  testCodepoints();
+  testRealWidths();
   unsigned seed = 1;
   for (int width : {1, 2, 5, 9, 40, 100}) {
     fuzz(seed++, false, width, 512, 1 << 30, 1500);
@@ -213,6 +353,8 @@ int main() {
     fuzz(seed++, true, width, 512, 1 << 30, 1500);
     fuzz(seed++, true, width, 3, 1 << 30, 600);
     fuzz(seed++, true, width, 512, 40, 600);   // the table cannot grow past 40 lines
+    fuzz(seed++, true, width, 512, 1 << 30, 1500, hangulAdvance);
+    fuzz(seed++, true, width, 3, 1 << 30, 600, hangulAdvance);
   }
   g_checks++;   // the fuzz rounds, counted once
   printf("%ld random edits compared with a full layout\n", g_edits);

@@ -70,8 +70,8 @@ bool editorNoteFullShowing();
 
 // Line/viewport management
 void editorSetCharsPerLine(int cpl);
-// Wrap by pixel width (per-ASCII advance table); maxPx 0 falls back to charsPerLine
-void editorSetPixelWrap(int maxPx, const uint16_t* w128, int fallback);
+// Wrap by pixel width (ASCII table, advance() for other code points); fontKey changes rewrap; maxPx 0 uses charsPerLine
+void editorSetPixelWrap(int maxPx, const uint16_t* w128, int fallback, int (*advance)(uint32_t cp), int fontKey);
 void editorSetVisibleLines(int n);   // Tell editor how many lines are visible on screen
 int editorGetStoredVisibleLines();   // Get the last set visible lines count
 void editorRecalculateLines();

@@ -7,6 +7,8 @@
 #include "touch_targets.h"
 #include <BoardConfig.h>
 #include <GfxRenderer.h>
+#include <EpdFontFamily.h>
+#include <Utf8.h>
 #include <esp_pm.h>
 #include <esp_sleep.h>
 #include <NimBLEDevice.h>
@@ -94,6 +96,13 @@ bool pairedForgetPending = false;   // true while a "Forget keyboard?" confirmat
 Orientation currentOrientation = Orientation::PORTRAIT;
 
 int charsPerLine = 40;
+// Editor font used for wrapping, refreshed each frame; widths match GfxRenderer::getTextAdvanceX.
+static const EpdFontFamily* wrapFont = nullptr;
+static int editorGlyphAdvance(uint32_t cp) {
+  const EpdGlyph* glyph = wrapFont->getGlyph(cp);
+  if (!glyph) glyph = wrapFont->getGlyph(REPLACEMENT_GLYPH);
+  return glyph ? glyph->advanceX : 0;
+}
 bool screenDirty = true;
 
 // The screen shows everything typed so far: no redraw waiting and no refresh running (key
@@ -182,7 +191,8 @@ static void updateScreen() {
       advFont = fid;
     }
     int fb = renderer.getTextAdvanceX(fid, "n");
-    editorSetPixelWrap(renderer.getScreenWidth() - 20 - 6, advW, fb);
+    wrapFont = renderer.getFontFamily(fid);
+    editorSetPixelWrap(renderer.getScreenWidth() - 20 - 6, advW, fb, wrapFont ? editorGlyphAdvance : nullptr, fid);
   }
   editorSetCharsPerLine(charsPerLine);
 

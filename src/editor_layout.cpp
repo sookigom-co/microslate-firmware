@@ -13,6 +13,22 @@ static int charEndAt(const char* t, int len, int i) {
   return i + n > len ? i + 1 : i + n;
 }
 
+// The code point in t[i, end), decoded as utf8NextCodepoint does; a lone byte stands for itself.
+static uint32_t codepointAt(const char* t, int i, int end) {
+  const unsigned char c = (unsigned char)t[i];
+  const int n = end - i;
+  if (n == 1) return c;
+  uint32_t cp = c & ((1U << (7 - n)) - 1);
+  for (int k = 1; k < n; k++) cp = (cp << 6) | ((unsigned char)t[i + k] & 0x3F);
+  return cp;
+}
+
+static int charWidth(const char* t, int i, int end, const WrapParams& p) {
+  const unsigned char c = (unsigned char)t[i];
+  if (c < 128) return p.pxW[c];
+  return p.advance ? p.advance(codepointAt(t, i, end)) : p.pxFallback;
+}
+
 // Lays out lines from `start` (a line start) and calls emit(s) for each following line start until emit returns false
 // or the text ends. Every line is wrapped from a fresh state (after a word wrap the scan goes back to the new line's
 // start), so a line's breaks depend only on where it starts and the text from there on. That is what lets update()
@@ -35,10 +51,9 @@ static void wrapFrom(const char* t, int len, int start, const WrapParams& p, Emi
     col++;
     bool wrapNow;
     if (p.pxMax > 0) {
-      const unsigned char c = (unsigned char)t[i];
-      const int w = c < 128 ? p.pxW[c] : p.pxFallback;
+      const int w = charWidth(t, i, charEnd, p);
       px += w;
-      wrapNow = c != ' ' && px > p.pxMax && i > lineStart;
+      wrapNow = t[i] != ' ' && px > p.pxMax && i > lineStart;
       if (wrapNow && lastSpace <= lineStart) {
         // No space on this line: break before this character (a word wider than the line).
         if (!emit(i)) return;

@@ -11,9 +11,10 @@
 namespace edlayout {
 
 struct WrapParams {
-  int pxMax = 0;                    // > 0: wrap by pixel width (advance per ASCII byte in pxW, pxFallback otherwise)
+  int pxMax = 0;                    // > 0: wrap by pixel width (ASCII from pxW, else advance or pxFallback)
   const uint16_t* pxW = nullptr;    // 128 entries
   int pxFallback = 0;
+  int (*advance)(uint32_t cp) = nullptr;   // width of a non-ASCII code point, decoded as the renderer does
   int charsPerLine = 40;            // used when pxMax == 0
 };
 
