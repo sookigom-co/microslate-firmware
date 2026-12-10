@@ -33,6 +33,8 @@ BLE, Bluetooth Low Energy, or "works with iPad". Tested on v3 with the Logitech 
 
 - **Editor**: word wrap, selection with Shift+arrows, copy/cut/paste, find, undo and redo, Tab indents, word count.
   Notes up to 512 KB (about 75,000 words).
+- **Editor font**: notes are set in RIDIBatang (리디바탕), which covers all 11,172 modern Hangul syllables. Lines wrap
+  by measured width, so mixed Korean and Latin text fills the line.
 - **Writing modes**: Normal (scrolling), Typewriter (only the current line, centred) and Pagination (page flips instead
   of scrolling), plus Focus mode, which hides everything but your text.
 - **Autosave**: after 10 seconds without typing, every minute while you keep typing, and on every way out of a note.
@@ -268,6 +270,10 @@ Built on the [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), with librar
 [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader), [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino)
 and the [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library). The spellcheck word list
 comes from [SCOWL](http://wordlist.aspell.net/) (licence: `data/spell/SCOWL-Copyright.txt`).
+
+The editor font is **[RIDIBatang (리디바탕)](https://ridicorp.com/ridibatang/)** by RIDI Corporation, licensed under the
+SIL Open Font License 1.1 (`lib/EpdFont/builtinFonts/source/RIDIBatang/OFL.txt`). Regenerate its bitmaps with
+`lib/EpdFont/scripts/convert-korean-fonts.sh`.
 
 ## More from TypeSlate
 

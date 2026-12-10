@@ -64,26 +64,39 @@ int layoutEdRows();
 #include <builtinFonts/notosans_12_bold.h>
 #include <builtinFonts/ubuntu_10_regular.h>
 #include <builtinFonts/ubuntu_10_bold.h>
+#include <builtinFonts/ridibatang_12_regular.h>
+#include <builtinFonts/ridibatang_14_regular.h>
+#include <builtinFonts/ridibatang_16_regular.h>
 
 // Font objects (file-scoped)
+static EpdFont rb16(&ridibatang_16_regular);
+static EpdFont rb14(&ridibatang_14_regular);
+static EpdFont rb12(&ridibatang_12_regular);
+
+// UI fonts take Hangul from RIDIBatang of the nearest size.
 static EpdFont ns16Regular(&notosans_16_regular);
 static EpdFont ns16Bold(&notosans_16_bold);
-static EpdFontFamily ns16Family(&ns16Regular, &ns16Bold);
+static EpdFontFamily ns16Family(&ns16Regular, &ns16Bold, nullptr, nullptr, &rb16);
 
 static EpdFont ns14Regular(&notosans_14_regular);
 static EpdFont ns14Bold(&notosans_14_bold);
-static EpdFontFamily ns14Family(&ns14Regular, &ns14Bold);
-
-// Layout files are checked against the editor font (keyboard_layout.cpp).
-bool uiFontHasGlyph(uint32_t cp) { return ns14Family.getGlyph(cp) != nullptr; }
+static EpdFontFamily ns14Family(&ns14Regular, &ns14Bold, nullptr, nullptr, &rb14);
 
 static EpdFont ns12Regular(&notosans_12_regular);
 static EpdFont ns12Bold(&notosans_12_bold);
-static EpdFontFamily ns12Family(&ns12Regular, &ns12Bold);
+static EpdFontFamily ns12Family(&ns12Regular, &ns12Bold, nullptr, nullptr, &rb12);
 
 static EpdFont u10Regular(&ubuntu_10_regular);
 static EpdFont u10Bold(&ubuntu_10_bold);
-static EpdFontFamily u10Family(&u10Regular, &u10Bold);
+static EpdFontFamily u10Family(&u10Regular, &u10Bold, nullptr, nullptr, &rb12);
+
+// Editor fonts take what RIDIBatang lacks from NotoSans of the same size.
+static EpdFontFamily rb16Family(&rb16, nullptr, nullptr, nullptr, &ns16Regular);
+static EpdFontFamily rb14Family(&rb14, nullptr, nullptr, nullptr, &ns14Regular);
+static EpdFontFamily rb12Family(&rb12, nullptr, nullptr, nullptr, &ns12Regular);
+
+// Layout files are checked against the editor font (keyboard_layout.cpp).
+bool uiFontHasGlyph(uint32_t cp) { return rb14Family.getGlyph(cp) != nullptr; }
 
 // OTA app detection (defined in main.cpp)
 
@@ -116,6 +129,14 @@ void rendererSetup(GfxRenderer& renderer) {
   renderer.insertFont(FONT_BODY, ns14Family);
   renderer.insertFont(FONT_UI, ns12Family);
   renderer.insertFont(FONT_SMALL, u10Family);
+  renderer.insertFont(FONT_EDITOR_SMALL, rb12Family);
+  renderer.insertFont(FONT_EDITOR_MEDIUM, rb14Family);
+  renderer.insertFont(FONT_EDITOR_LARGE, rb16Family);
+}
+
+// RIDIBatang's line height is 1.0 em, too tight for Hangul: the editor adds 40% and centres the text.
+static int editorLineHeight(GfxRenderer& renderer) {
+  return renderer.getLineHeight(editorFontId(fontSize)) * 7 / 5;
 }
 
 // ---------------------------------------------------------------------------
@@ -840,9 +861,10 @@ static void drawEditorLine(GfxRenderer& renderer, int lineIdx, int x, int yPos,
   lineBuf[copyLen] = '\0';
 
   int fontId = editorFontId(fontSize);
+  const int textY = yPos + (lineHeight - renderer.getLineHeight(fontId)) / 2;
 
   // Draw the line normally first.
-  drawEditorText(renderer, fontId, x, yPos, lineBuf, copyLen, maxW, tc);
+  drawEditorText(renderer, fontId, x, textY, lineBuf, copyLen, maxW, tc);
 
   // Spellcheck: a zigzag under each word not in the list (work order 1.8). The word the cursor sits at the end of is
   // still being typed, so it is left alone until the next space or punctuation.
@@ -883,7 +905,7 @@ static void drawEditorLine(GfxRenderer& renderer, int lineIdx, int x, int yPos,
       // Solid block in the text colour, then the selected text in the background
       // colour on top → inverse video.
       clippedFillRect(renderer, xA, yPos, selW, lineHeight, tc);
-      drawEditorText(renderer, fontId, xA, yPos, lineBuf + aOff, selLen, maxW - (xA - x), !tc);
+      drawEditorText(renderer, fontId, xA, textY, lineBuf + aOff, selLen, maxW - (xA - x), !tc);
     }
   }
 }
@@ -1306,7 +1328,7 @@ void drawTextEditor(GfxRenderer& renderer, HalGPIO& gpio) {
 
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
 
-  int lineHeight = renderer.getLineHeight(editorFontId(fontSize));
+  int lineHeight = editorLineHeight(renderer);
   if (lineHeight <= 0) lineHeight = 20;
   int totalLines = editorGetLineCount();
   int curLine = editorGetCursorLine();

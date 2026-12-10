@@ -140,11 +140,16 @@ static constexpr int INPUT_QUEUE_SIZE = 128;  // a touch tap on a far row queues
 // --- Font Size ---
 enum class FontSize : uint8_t { SMALL = 0, MEDIUM = 1, LARGE = 2 };
 
+// Editor body text: RIDIBatang (Latin and Hangul), with NotoSans of the same size for the rest.
+#define FONT_EDITOR_SMALL   (0x52420C)   // ridibatang 12
+#define FONT_EDITOR_MEDIUM  (0x52420E)   // ridibatang 14
+#define FONT_EDITOR_LARGE   (0x524210)   // ridibatang 16
+
 inline int editorFontId(FontSize size) {
   switch (size) {
-    case FontSize::SMALL:  return FONT_UI;    // notosans 12
-    case FontSize::MEDIUM: return FONT_BODY;  // notosans 14
-    default:               return FONT_LARGE; // notosans 16
+    case FontSize::SMALL:  return FONT_EDITOR_SMALL;
+    case FontSize::MEDIUM: return FONT_EDITOR_MEDIUM;
+    default:               return FONT_EDITOR_LARGE;
   }
 }
 
