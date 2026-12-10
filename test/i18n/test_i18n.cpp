@@ -160,7 +160,7 @@ struct Slot {
   bool bold;
   int portrait;
   int landscape;
-  const char* arg;   // each %s becomes this; each number becomes 99 (or 59 for %02u)
+  const char* arg;   // each %s becomes this ("a|b": a, then b); each number becomes 99 (or 59 for %02u)
 };
 
 static std::string expand(const char* f, const char* arg) {
@@ -170,7 +170,11 @@ static std::string expand(const char* f, const char* arg) {
     if (p[1] == '%') { out += '%'; p++; continue; }
     const char* q = p + 1;
     while (*q && strchr("-+ #0123456789.hlLzjt", *q)) q++;
-    if (*q == 's') out += arg ? arg : "";
+    if (*q == 's') {   // "a|b": the first %s is a, the next b
+      const char* bar = arg ? strchr(arg, '|') : nullptr;
+      out += arg ? std::string(arg, bar ? bar - arg : strlen(arg)) : "";
+      if (bar) arg = bar + 1;
+    }
     else out += (q - p >= 3 && p[1] == '0') ? "59" : "99";
     p = q;
   }
@@ -262,7 +266,94 @@ static const Slot kSlots[] = {
     {StrId::TYPE_TITLE, UI, false, P - 28, L - 28, nullptr},
     {StrId::SAVE_AS_MD_KEYS, UI, false, P - 28, L - 28, nullptr},
     {StrId::SAVE_AS_TXT_KEYS, UI, false, P - 28, L - 28, nullptr},
+    // Settings: headers, tabs (FONT_SMALL, bold when chosen, (sw - 10) / 5 - 6), the note under the Wi-Fi list.
+    {StrId::SETTINGS, SMALL, true, P - 90, L - 90, nullptr},
+    {StrId::SET_BLUETOOTH, SMALL, true, P - 90, L - 90, nullptr},
+    {StrId::SET_PAIRED, SMALL, true, P - 90, L - 90, nullptr},
+    {StrId::SET_EDIT_LAYOUT, SMALL, true, P - 90, L - 90, nullptr},
+    {StrId::TAB_EDITOR, SMALL, true, (P - 10) / 5 - 6, (L - 10) / 5 - 6, nullptr},
+    {StrId::TAB_WIFI, SMALL, true, (P - 10) / 5 - 6, (L - 10) / 5 - 6, nullptr},
+    {StrId::TAB_BLUETOOTH, SMALL, true, (P - 10) / 5 - 6, (L - 10) / 5 - 6, nullptr},
+    {StrId::TAB_KEYBOARD, SMALL, true, (P - 10) / 5 - 6, (L - 10) / 5 - 6, nullptr},
+    {StrId::TAB_DISPLAY, SMALL, true, (P - 10) / 5 - 6, (L - 10) / 5 - 6, nullptr},
+    {StrId::NO_SAVED_NETWORKS, UI, false, P - 40, L - 40, nullptr},
+    {StrId::FORGET, UI, false, (P - 10) / 2 - 3 - 20, (L - 10) / 2 - 3 - 20, nullptr},
+    // Bluetooth: status (bold, sw - 20), pairing code (sw - 40), details (sw / 2 - 10), device rows, empty list.
+    {StrId::BT_CONNECTED_KB, UI, true, P - 20, L - 20, nullptr},
+    {StrId::BT_SCANNING, UI, true, P - 20, L - 20, nullptr},
+    {StrId::NOT_CONNECTED, UI, true, P - 20, L - 20, nullptr},
+    {StrId::BT_UNAVAILABLE, UI, true, P - 20, L - 20, nullptr},
+    {StrId::PAIRING_CODE, UI, true, P - 40, L - 40, nullptr},
+    {StrId::TYPE_PAIRING_CODE, SMALL, false, P - 40, L - 40, nullptr},
+    {StrId::SEARCHING_FMT, SMALL, false, P / 2 - 10, L / 2 - 10, "..."},
+    {StrId::FOUND_FMT, SMALL, false, P / 2 - 10, L / 2 - 10, nullptr},
+    {StrId::DEVICES_OF_FMT, SMALL, false, P / 2 - 10, L / 2 - 10, nullptr},
+    {StrId::KEYBOARDS_COUNT_FMT, SMALL, false, P / 2 - 10, L / 2 - 10, nullptr},
+    {StrId::SHOW_OTHER_FMT, UI, false, P - 14 - 40, L - 14 - 40, nullptr},
+    {StrId::SHOW_KB_ONLY, UI, false, P - 14 - 40, L - 14 - 40, nullptr},
+    {StrId::HIDE_UNNAMED, UI, false, P - 14 - 40, L - 14 - 40, nullptr},
+    {StrId::LOOKING_FOR_KB, UI, false, P - 40, L - 40, nullptr},
+    {StrId::PAIRING_MODE, SMALL, false, P - 40, L - 40, nullptr},
+    {StrId::NO_DEVICES, UI, true, P - 40, L - 40, nullptr},
+    {StrId::PAIRING_MODE_SCAN, SMALL, false, P - 40, L - 40, nullptr},
+    {StrId::SCAN, UI, false, (P - 10) / 2 - 3 - 20, (L - 10) / 2 - 3 - 20, nullptr},
+    // Paired keyboards: forget prompt, empty list.
+    {StrId::FORGET_THIS_KB, UI, true, P - 40, L - 40, nullptr},
+    {StrId::NO_PAIRED, UI, true, P - 40, L - 40, nullptr},
+    {StrId::OPEN_BT_SETTINGS, UI, false, P - 40, L - 40, nullptr},
+    // Layout editor: layout line (sw - 28), prompt (bold, sw - 40), key line (bold, sw - 40), hint and message.
+    {StrId::LAYED_KEYS_FMT, UI, false, P - 28, L - 28, "US International"},
+    {StrId::LAYED_PRESS_KEY, UI, true, P - 40, L - 40, nullptr},
+    {StrId::LAYED_KEY_CHANGED_FMT, UI, true, P - 40, L - 40, "Backslash"},
+    {StrId::LAYED_TYPE_HINT_FMT, UI, false, P - 28, L - 28, "Shift+AltGr+Q"},
+    {StrId::LAYED_NOT_A_CHAR, UI, true, P - 40, L - 40, nullptr},
+    {StrId::SAVE_SD_FAILED, UI, true, P - 40, L - 40, nullptr},
+    {StrId::LAYED_TYPES_NOTHING_FMT, UI, true, P - 40, L - 40, "Shift+AltGr+Q"},
+    {StrId::LAYED_NOW_TYPES_FMT, UI, true, P - 40, L - 40, "Shift+AltGr+Q|\u00e9\u00e9\u00e9"},
+    {StrId::LAYED_NOW_TYPES_HIDDEN_FMT, UI, true, P - 40, L - 40, "Shift+AltGr+Q|\u00e9\u00e9\u00e9"},
+    {StrId::LAYED_NOT_CHANGED_FMT, UI, true, P - 40, L - 40, "Shift+AltGr+Q"},
+    {StrId::LAYED_RESET_TYPES_FMT, UI, true, P - 40, L - 40, "Shift+AltGr+Q|\u00e9\u00e9\u00e9"},
 };
+
+// A settings row: the label (regular) and its value (bold) share cw - 62, cw = sw - 14 with the scrollbar.
+struct Row {
+  StrId label;
+  StrId value;
+  const char* literal;   // a value that is not in the table (or nullptr)
+};
+static const Row kRows[] = {
+    {StrId::SET_WRITING_MODE, StrId::MODE_TYPEWRITER, nullptr},
+    {StrId::SET_WRITING_MODE, StrId::MODE_PAGINATION, nullptr},
+    {StrId::SET_FONT_SIZE, StrId::SIZE_MEDIUM, nullptr},
+    {StrId::SET_NEW_NOTES, StrId::COUNT, ".txt"},
+    {StrId::SET_BLUETOOTH, StrId::NOT_CONNECTED, nullptr},
+    {StrId::SET_PAIRED, StrId::KEYBOARDS_FMT, nullptr},
+    {StrId::SET_PAIRED, StrId::ONE_KEYBOARD, nullptr},
+    {StrId::SET_BLE_POWER, StrId::COUNT, "-12 dBm (절전)"},
+    {StrId::SET_LAYOUT, StrId::LAYOUT_PROBLEMS_FMT, nullptr},
+    {StrId::SET_EDIT_LAYOUT, StrId::KEYS_CHANGED_FMT, nullptr},
+    {StrId::SET_ORIENTATION, StrId::ORIENT_LAND_CCW, nullptr},
+    {StrId::SET_DARK_MODE, StrId::LIGHT, nullptr},
+    {StrId::SLEEP_SCREEN, StrId::SLEEP_RANDOM, nullptr},
+    {StrId::SLEEP_SCREEN, StrId::PICTURE_FMT, nullptr},
+    {StrId::SET_LANGUAGE, StrId::COUNT, "English"},
+    {StrId::SET_WORD_COUNT, StrId::HIDDEN, nullptr},
+    {StrId::SET_FOCUS_MODE, StrId::VALUE_OFF, nullptr},
+    {StrId::SET_FW_UPDATE, StrId::COUNT, ""},
+    {StrId::ADD_NETWORK_ROW, StrId::COUNT, ""},
+};
+
+static void testRows() {
+  for (const Row& r : kRows) {
+    const std::string label = trIn(Language::KOREAN, r.label);
+    const std::string value = r.literal ? r.literal : expand(trIn(Language::KOREAN, r.value), "US Intl");
+    const int w = textWidth(UI, false, label) + (value.empty() ? 0 : textWidth(UI, true, value));
+    for (int sw : {P, L}) {
+      if (w > sw - 14 - 62) printf("  too wide: row %s is %d px in %d\n", kIds[static_cast<int>(r.label)], w, sw - 76);
+      CHECK(w <= sw - 14 - 62);
+    }
+  }
+}
 
 static void testWidths() {
   int clipped = 0;
@@ -281,6 +372,7 @@ static void testWidths() {
     }
   }
   CHECK(expand("%s 외 %d개 %02u", "a") == "a 외 99개 59");
+  CHECK(expand("%s, %s", "a|b") == "a, b");
   printf("%d boxes, %d known to clip\n", (int)(sizeof(kSlots) / sizeof(kSlots[0])), clipped);
 }
 
@@ -404,6 +496,7 @@ int main() {
   testLanguage();
   testGlyphs();
   testWidths();
+  testRows();
   testBuffers();
   testLineCounts();
   testSmallHeight();

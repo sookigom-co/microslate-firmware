@@ -15,6 +15,7 @@
 #include "settings_menu.h"
 #include "ui_renderer.h"
 #include "hangul_ime.h"
+#include "i18n.h"
 
 #include <HidCore.h>
 #include <Keymap.h>
@@ -1327,14 +1328,14 @@ static void dispatchEvent(const KeyEvent& event) {
           char v[sizeof(layoutEdBuf)];
           layoutEdRowName((uint8_t)layoutEdKey, layoutEdSlot, row, sizeof(row));
           if (!keymap::entryValue(layoutEdBuf, v, sizeof(v))) {
-            snprintf(layoutEdMessage, sizeof(layoutEdMessage), "That is not a character it can type");
+            snprintf(layoutEdMessage, sizeof(layoutEdMessage), "%s", tr(StrId::LAYED_NOT_A_CHAR));
           } else if (!keyboardLayoutSetSlot((uint8_t)layoutEdKey, layoutEdSlot, v)) {
-            snprintf(layoutEdMessage, sizeof(layoutEdMessage), "Could not save to the SD card");
+            snprintf(layoutEdMessage, sizeof(layoutEdMessage), "%s", tr(StrId::SAVE_SD_FAILED));
           } else if (!v[0]) {
-            snprintf(layoutEdMessage, sizeof(layoutEdMessage), "%s types nothing now", row);
+            snprintf(layoutEdMessage, sizeof(layoutEdMessage), tr(StrId::LAYED_TYPES_NOTHING_FMT), row);
           } else {
-            snprintf(layoutEdMessage, sizeof(layoutEdMessage), "%s now types %s%s", row, v,
-                     keyboardLayoutSlotShown(v) ? "" : " (the screen cannot show it)");
+            snprintf(layoutEdMessage, sizeof(layoutEdMessage),
+                     tr(keyboardLayoutSlotShown(v) ? StrId::LAYED_NOW_TYPES_FMT : StrId::LAYED_NOW_TYPES_HIDDEN_FMT), row, v);
           }
           layoutEdEntry = false;
           keyboardLayoutCancelDead();
@@ -1401,13 +1402,13 @@ static void dispatchEvent(const KeyEvent& event) {
         layoutEdRowName(hid, 0, row, sizeof(row));
         const int r = keyboardLayoutResetKey(hid);
         if (r == 0) {
-          snprintf(layoutEdMessage, sizeof(layoutEdMessage), "%s is not changed, nothing to reset", row);
+          snprintf(layoutEdMessage, sizeof(layoutEdMessage), tr(StrId::LAYED_NOT_CHANGED_FMT), row);
         } else if (r < 0) {
-          snprintf(layoutEdMessage, sizeof(layoutEdMessage), "Could not save to the SD card");
+          snprintf(layoutEdMessage, sizeof(layoutEdMessage), "%s", tr(StrId::SAVE_SD_FAILED));
         } else {
           const char* now = keyboardLayoutSlot(hid, 0, nullptr);
-          if (now && now[0]) snprintf(layoutEdMessage, sizeof(layoutEdMessage), "%s is back to normal: types %s", row, now);
-          else snprintf(layoutEdMessage, sizeof(layoutEdMessage), "%s is back to normal", row);
+          if (now && now[0]) snprintf(layoutEdMessage, sizeof(layoutEdMessage), tr(StrId::LAYED_RESET_TYPES_FMT), row, now);
+          else snprintf(layoutEdMessage, sizeof(layoutEdMessage), tr(StrId::LAYED_RESET_FMT), row);
         }
       } else if (keyboardLayoutIsTextKey(k) && k != HID_KEY_ENTER && k != HID_KEY_SPACE) {
         layoutEdKey = k;

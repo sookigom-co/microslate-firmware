@@ -1665,7 +1665,7 @@ void drawSettingsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
 
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
 
-  drawScreenHeader(renderer, gpio, "Settings", tc);
+  drawScreenHeader(renderer, gpio, tr(StrId::SETTINGS), tc);
 
   const int rows = settingsTabRows(settingsTab);
   if (settingsSelection > rows) settingsSelection = rows;
@@ -1698,7 +1698,7 @@ void drawSettingsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
     const char* label = settingLabel(settingsTab, pos);
     char val[40];
     settingValue(settingsTab, pos, val, sizeof(val));
-    if (kind == SettingKind::SavedWifi && pos == sel && settingsForgetPending) snprintf(val, sizeof(val), "Forget it?");
+    if (kind == SettingKind::SavedWifi && pos == sel && settingsForgetPending) snprintf(val, sizeof(val), "%s", tr(StrId::FORGET_IT));
 
     const int ty = y + (LIST_ROW_H - lhB) / 2;
     const int valW = val[0] ? renderer.getTextWidth(LIST_FONT_B, val, EpdFontFamily::BOLD) : 0;
@@ -1710,18 +1710,18 @@ void drawSettingsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
   // Under the last row (Add a network, Firmware update, Reader, Check for updates), when there is room.
   if (settingsTab == kSettingsTabWifi && wifiSavedCount() == 0 && g.rows > rows) {
     drawClippedText(renderer, FONT_UI, 20, g.top + rows * LIST_ROW_PITCH + 14,
-                    "No saved networks yet. Sync and Transfer use the ones added here.", sw - 40, tc);
+                    tr(StrId::NO_SAVED_NETWORKS), sw - 40, tc);
   }
 
   const SettingKind selKind = settingKind(settingsTab, sel);
-  BarButton bar[4] = {{"Back", true}, {nullptr, false}, {nullptr, false}, {nullptr, false}};
+  BarButton bar[4] = {{tr(StrId::BACK), true}, {nullptr, false}, {nullptr, false}, {nullptr, false}};
   if (onTabs) {
     bar[2] = kBarLeft;
     bar[3] = kBarRight;
   } else if (selKind == SettingKind::SavedWifi) {
-    if (settingsForgetPending) bar[0].label = "Cancel";
+    if (settingsForgetPending) bar[0].label = tr(StrId::CANCEL);
     else bar[1] = {"Prefer", true};
-    bar[3] = {"Forget", true};
+    bar[3] = {tr(StrId::FORGET), true};
   } else if (selKind == SettingKind::Value) {
     bar[2] = kBarLeft;
     bar[3] = kBarRight;
@@ -1749,7 +1749,7 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
   int barFocus = uiBarFocus;
   if (barFocus >= 0 && !((uiBarMask() >> barFocus) & 1)) barFocus = -1;
 
-  drawScreenHeader(renderer, gpio, "Bluetooth", tc);
+  drawScreenHeader(renderer, gpio, tr(StrId::SET_BLUETOOTH), tc);
 
   const int lhUi = renderer.getLineHeight(FONT_UI);
   const int lhBody = renderer.getLineHeight(LIST_FONT_B);
@@ -1759,12 +1759,12 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
   // Status block: one clear line, then a smaller detail line.
   const char* status = "";
   switch (getConnectionState()) {
-    case BLEState::CONNECTED:    status = "Connected to keyboard"; break;
-    case BLEState::SCANNING:     status = "Scanning for devices"; break;
-    case BLEState::CONNECTING:   status = "Connecting..."; break;
-    case BLEState::DISCONNECTED: status = "Not connected"; break;
+    case BLEState::CONNECTED:    status = tr(StrId::BT_CONNECTED_KB); break;
+    case BLEState::SCANNING:     status = tr(StrId::BT_SCANNING); break;
+    case BLEState::CONNECTING:   status = tr(StrId::CONNECTING); break;
+    case BLEState::DISCONNECTED: status = tr(StrId::NOT_CONNECTED); break;
   }
-  if (bleUnavailable()) status = "Bluetooth did not start: restart the device";
+  if (bleUnavailable()) status = tr(StrId::BT_UNAVAILABLE);
   const int statusY = HDR_H + 4;
   const int detailY = statusY + lhUi + 2;
   drawClippedText(renderer, FONT_UI, 10, statusY, status, sw - 20, tc, EpdFontFamily::BOLD);
@@ -1802,10 +1802,10 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
     // Pairing code takes over the list area.
     char passkeyStr[32];
     snprintf(passkeyStr, sizeof(passkeyStr), "%06lu", passkey);
-    drawClippedText(renderer, FONT_UI, 20, listTop + 6, "PAIRING CODE", 0, tc, EpdFontFamily::BOLD);
+    drawClippedText(renderer, FONT_UI, 20, listTop + 6, tr(StrId::PAIRING_CODE), 0, tc, EpdFontFamily::BOLD);
     drawClippedText(renderer, LIST_FONT_L, 20, listTop + 10 + lhUi, passkeyStr, 0, tc, EpdFontFamily::BOLD);
     drawClippedText(renderer, FONT_SMALL, 20, listTop + 24 + lhUi + renderer.getLineHeight(LIST_FONT_L),
-                    "Type this code on your keyboard, then press Enter on it", sw - 40, tc);
+                    tr(StrId::TYPE_PAIRING_CODE), sw - 40, tc);
   } else {
     // Detail line: left = paired keyboard / search progress, right = counts.
     if (scanning) {
@@ -1817,25 +1817,26 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
       }
       std::string dots(dotPhase, '.');
       char scanningStr[48];
-      snprintf(scanningStr, sizeof(scanningStr), "Searching%s", dots.c_str());
+      snprintf(scanningStr, sizeof(scanningStr), tr(StrId::SEARCHING_FMT), dots.c_str());
       drawClippedText(renderer, FONT_SMALL, 10, detailY, scanningStr, sw / 2 - 10, tc);
       char foundStr[32];
-      snprintf(foundStr, sizeof(foundStr), "Found: %d", getDiscoveredDeviceCount());
+      snprintf(foundStr, sizeof(foundStr), tr(StrId::FOUND_FMT), getDiscoveredDeviceCount());
       drawRightText(renderer, FONT_SMALL, sw - 10, detailY, foundStr, tc);
     } else {
       if (hasStored) {
         char pairedStr[64];
-        snprintf(pairedStr, sizeof(pairedStr), "Paired: %s", storedName.c_str());
+        snprintf(pairedStr, sizeof(pairedStr), tr(StrId::PAIRED_FMT), storedName.c_str());
+        utf8TrimTail(pairedStr);
         drawClippedText(renderer, FONT_SMALL, 10, detailY, pairedStr, sw / 2 - 10, tc);
       }
       if (total > 0) {
         char countStr[40];
         if (btShowAllDevices)
-          snprintf(countStr, sizeof(countStr), "Devices: %d", total);
+          snprintf(countStr, sizeof(countStr), tr(StrId::DEVICES_FMT), total);
         else if (kbd > 0)
-          snprintf(countStr, sizeof(countStr), "Keyboards: %d", kbd);
+          snprintf(countStr, sizeof(countStr), tr(StrId::KEYBOARDS_COUNT_FMT), kbd);
         else
-          snprintf(countStr, sizeof(countStr), "Devices: %d of %d", total - hidden, total);
+          snprintf(countStr, sizeof(countStr), tr(StrId::DEVICES_OF_FMT), total - hidden, total);
         drawRightText(renderer, FONT_SMALL, sw - 10, detailY, countStr, tc);
       }
     }
@@ -1878,8 +1879,8 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
                                     ? devices[d].address.c_str()
                                     : devices[d].name.c_str();
           char rightStr[24];
-          if (isConnecting)     snprintf(rightStr, sizeof(rightStr), "Connecting...");
-          else if (isConnected) snprintf(rightStr, sizeof(rightStr), "Connected");
+          if (isConnecting)     snprintf(rightStr, sizeof(rightStr), "%s", tr(StrId::CONNECTING));
+          else if (isConnected) snprintf(rightStr, sizeof(rightStr), "%s", tr(StrId::CONNECTED));
           else                  snprintf(rightStr, sizeof(rightStr), "%ddBm", devices[d].rssi);
           const int rightW = renderer.getTextWidth(FONT_SMALL, rightStr, EpdFontFamily::REGULAR);
           drawClippedText(renderer, LIST_FONT_B, 20, nameY, displayName, cw - 40 - rightW - 16, ink,
@@ -1889,9 +1890,9 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
         } else {
           // The "Show other devices" / "Show keyboards only" toggle row
           char toggleStr[40];
-          if (!btShowAllDevices) snprintf(toggleStr, sizeof(toggleStr), "Show other devices (%d)", hidden);
-          else if (kbd > 0)      snprintf(toggleStr, sizeof(toggleStr), "Show keyboards only");
-          else                   snprintf(toggleStr, sizeof(toggleStr), "Hide unnamed devices");
+          if (!btShowAllDevices) snprintf(toggleStr, sizeof(toggleStr), tr(StrId::SHOW_OTHER_FMT), hidden);
+          else if (kbd > 0)      snprintf(toggleStr, sizeof(toggleStr), "%s", tr(StrId::SHOW_KB_ONLY));
+          else                   snprintf(toggleStr, sizeof(toggleStr), "%s", tr(StrId::HIDE_UNNAMED));
           drawClippedText(renderer, LIST_FONT_B, 20, nameY, toggleStr, cw - 40, ink);
         }
       }
@@ -1900,13 +1901,11 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
       // Nothing found yet.
       const int cy = listTop + 20;
       if (scanning) {
-        drawClippedText(renderer, FONT_UI, 20, cy, "Looking for keyboards...", sw - 40, tc);
-        drawClippedText(renderer, FONT_SMALL, 20, cy + lhUi + 6,
-                        "Put your keyboard in pairing mode", sw - 40, tc);
+        drawClippedText(renderer, FONT_UI, 20, cy, tr(StrId::LOOKING_FOR_KB), sw - 40, tc);
+        drawClippedText(renderer, FONT_SMALL, 20, cy + lhUi + 6, tr(StrId::PAIRING_MODE), sw - 40, tc);
       } else {
-        drawClippedText(renderer, FONT_UI, 20, cy, "No devices found", sw - 40, tc, EpdFontFamily::BOLD);
-        drawClippedText(renderer, FONT_SMALL, 20, cy + lhUi + 6,
-                        "Put your keyboard in pairing mode, then Scan", sw - 40, tc);
+        drawClippedText(renderer, FONT_UI, 20, cy, tr(StrId::NO_DEVICES), sw - 40, tc, EpdFontFamily::BOLD);
+        drawClippedText(renderer, FONT_SMALL, 20, cy + lhUi + 6, tr(StrId::PAIRING_MODE_SCAN), sw - 40, tc);
       }
     }
   }
@@ -1915,11 +1914,11 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
   const bool pairing = (passkey > 0);
   const bool busy = bleConnectBusy();
   const BarButton bar[4] = {
-    {"Back", true},
+    {tr(StrId::BACK), true},
     {onToggle ? (btShowAllDevices ? (kbd > 0 ? "Keyboards" : "Named") : "Show all") : "Connect",
      itemCount > 0 && !pairing && !busy},
     {"Disconnect", isKeyboardConnected() && !pairing},
-    {"Scan", !scanning && !pairing && !busy},
+    {tr(StrId::SCAN), !scanning && !pairing && !busy},
   };
   drawButtonBar(renderer, bar, tc, barFocus);
 
@@ -1976,7 +1975,7 @@ void drawPairedKeyboardsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
 
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, renderer.getScreenHeight(), true);
 
-  drawScreenHeader(renderer, gpio, "Paired keyboards", tc);
+  drawScreenHeader(renderer, gpio, tr(StrId::SET_PAIRED), tc);
 
   const int count = getPairedKeyboardCount();
   const ListGeom g = listGeom(renderer, true, LIST_ROW_PITCH, count);
@@ -1988,12 +1987,12 @@ void drawPairedKeyboardsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
   if (pairedForgetPending && count > 0) {
     std::string addr, name; uint8_t addrType;
     getPairedKeyboard(pairedKeyboardSelection, addr, name, addrType);
-    drawConfirmPrompt(renderer, tc, g, "Forget this keyboard?", name.c_str(), nullptr, "Forget");
+    drawConfirmPrompt(renderer, tc, g, tr(StrId::FORGET_THIS_KB), name.c_str(), nullptr, tr(StrId::FORGET));
     return;
   }
 
   if (count == 0) {
-    drawEmptyList(renderer, tc, g, "No paired keyboards", "Open Bluetooth in Settings to scan and connect.");
+    drawEmptyList(renderer, tc, g, tr(StrId::NO_PAIRED), tr(StrId::OPEN_BT_SETTINGS));
   } else {
     const std::string currentAddr = getCurrentDeviceAddress();
     static ListView lv;
@@ -2009,9 +2008,9 @@ void drawPairedKeyboardsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
       const bool ink = drawCard(renderer, tc, y, LIST_ROW_H, pos == pairedKeyboardSelection, barFocus >= 0, g.inset);
 
       const bool active = (!currentAddr.empty() && currentAddr == addr);
-      const char* tag = active ? "Active"
-                        : pairedKeyboardNeedsRepair(pos) ? "Re-pair"
-                        : (pos == getLastUsedKeyboardIndex() && currentAddr.empty()) ? "Last used" : "";
+      const char* tag = active ? tr(StrId::TAG_ACTIVE)
+                        : pairedKeyboardNeedsRepair(pos) ? tr(StrId::TAG_REPAIR)
+                        : (pos == getLastUsedKeyboardIndex() && currentAddr.empty()) ? tr(StrId::TAG_LAST_USED) : "";
       const int tagW = tag[0] ? renderer.getTextWidth(FONT_UI, tag, EpdFontFamily::BOLD) : 0;
       drawClippedText(renderer, LIST_FONT_B, 20, y + (LIST_ROW_H - lhB) / 2, name.c_str(), cw - 50 - tagW - 12, ink,
                       active ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
@@ -2024,10 +2023,10 @@ void drawPairedKeyboardsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
   }
 
   const BarButton bar[4] = {
-    {"Back", true},
+    {tr(StrId::BACK), true},
     {"Connect", count > 0},
     {"Disconnect", count > 0 && isKeyboardConnected()},
-    {"Forget", count > 0},
+    {tr(StrId::FORGET), count > 0},
   };
   drawButtonBar(renderer, bar, tc, barFocus);
 
@@ -2037,10 +2036,10 @@ void drawPairedKeyboardsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
 // What a layout slot types, for the editor: "z", "space", "´  accent", "empty", or the code
 // when the font cannot show it.
 static void layoutSlotLabel(const char* text, bool dead, char* out, size_t size) {
-  if (!text || !text[0]) { snprintf(out, size, "nothing"); return; }
+  if (!text || !text[0]) { snprintf(out, size, "%s", tr(StrId::LAYED_NOTHING)); return; }
   char shown[24];
   if (strcmp(text, " ") == 0) {
-    snprintf(shown, sizeof(shown), "space");
+    snprintf(shown, sizeof(shown), "%s", tr(StrId::LAYED_SPACE));
   } else if (!keyboardLayoutSlotShown(text)) {
     // First character as a code; the font has no glyph for it.
     const uint8_t c = (uint8_t)text[0];
@@ -2052,7 +2051,7 @@ static void layoutSlotLabel(const char* text, bool dead, char* out, size_t size)
   } else {
     snprintf(shown, sizeof(shown), "%s", text);
   }
-  snprintf(out, size, dead ? "%s  accent" : "%s", shown);
+  snprintf(out, size, dead ? tr(StrId::LAYED_ACCENT_FMT) : "%s", shown);
 }
 
 void drawLayoutEditor(GfxRenderer& renderer, HalGPIO& gpio) {
@@ -2061,7 +2060,7 @@ void drawLayoutEditor(GfxRenderer& renderer, HalGPIO& gpio) {
   const bool tc = !darkMode;
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, renderer.getScreenHeight(), true);
 
-  drawScreenHeader(renderer, gpio, "Edit keyboard layout", tc);
+  drawScreenHeader(renderer, gpio, tr(StrId::SET_EDIT_LAYOUT), tc);
   const int lhUi = renderer.getLineHeight(FONT_UI);
   const int lhB = renderer.getLineHeight(LIST_FONT_B);
   const int lhL = renderer.getLineHeight(LIST_FONT_L);
@@ -2070,14 +2069,15 @@ void drawLayoutEditor(GfxRenderer& renderer, HalGPIO& gpio) {
   char sub[96];
   const int changed = keyboardLayoutChangedCount();
   if (changed > 0)
-    snprintf(sub, sizeof(sub), "%s  -  %d key%s changed by you", keyboardLayoutName(), changed, changed == 1 ? "" : "s");
+    snprintf(sub, sizeof(sub), tr(changed == 1 ? StrId::LAYED_ONE_KEY_FMT : StrId::LAYED_KEYS_FMT), keyboardLayoutName(),
+             changed);
   else
     snprintf(sub, sizeof(sub), "%s", keyboardLayoutName());
   drawClippedText(renderer, FONT_UI, 14, HDR_H + 6, sub, sw - 28, tc);
 
   if (layoutEdKey < 0) {
     const int y = HDR_H + 6 + lhUi + 24;
-    drawClippedText(renderer, LIST_FONT_L, 20, y, "Press the key you want to change", sw - 40, tc, EpdFontFamily::BOLD);
+    drawClippedText(renderer, LIST_FONT_L, 20, y, tr(StrId::LAYED_PRESS_KEY), sw - 40, tc, EpdFontFamily::BOLD);
     if (layoutEdMessage[0])
       drawClippedText(renderer, FONT_UI, 20, y + lhL + 16, layoutEdMessage, sw - 40, tc, EpdFontFamily::BOLD);
     const BarButton bar[4] = {{"Back", true}, {"Reset all", changed > 0}, {nullptr, false}, {nullptr, false}};
@@ -2090,8 +2090,8 @@ void drawLayoutEditor(GfxRenderer& renderer, HalGPIO& gpio) {
   const uint8_t hid = (uint8_t)layoutEdKey;
   char kn[16];
   char keyLine[64];
-  snprintf(keyLine, sizeof(keyLine), "Key %s%s", layoutEdKeyName(hid, kn, sizeof(kn)),
-           keyboardLayoutKeyChanged(hid) ? "  (changed by you)" : "");
+  snprintf(keyLine, sizeof(keyLine), tr(keyboardLayoutKeyChanged(hid) ? StrId::LAYED_KEY_CHANGED_FMT : StrId::LAYED_KEY_FMT),
+           layoutEdKeyName(hid, kn, sizeof(kn)));
   const int keyY = HDR_H + 6 + lhUi + 10;
   drawClippedText(renderer, LIST_FONT_B, 20, keyY, keyLine, sw - 40, tc, EpdFontFamily::BOLD);
 
@@ -2133,7 +2133,7 @@ void drawLayoutEditor(GfxRenderer& renderer, HalGPIO& gpio) {
   if (layoutEdEntry) {
     char name[40], hint[80];
     layoutEdRowName(hid, layoutEdSlot, name, sizeof(name));
-    snprintf(hint, sizeof(hint), "Type what %s should type, then Save.", name);
+    snprintf(hint, sizeof(hint), tr(StrId::LAYED_TYPE_HINT_FMT), name);
     drawClippedText(renderer, FONT_UI, 14, hy, hint, sw - 28, tc);
   } else if (layoutEdMessage[0]) {
     drawClippedText(renderer, FONT_UI, 14, hy, layoutEdMessage, sw - 28, tc, EpdFontFamily::BOLD);

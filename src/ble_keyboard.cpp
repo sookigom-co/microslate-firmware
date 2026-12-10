@@ -1,6 +1,7 @@
 #include "ble_keyboard.h"
 #include "ble_dump.h"
 #include "bluetooth_device_list.h"
+#include "i18n.h"
 #include "input_handler.h"
 
 #include <HidCore.h>
@@ -1348,8 +1349,8 @@ static void applyBleTxPower() {
 const char* getBleTxPowerLabel() {
   static char buf[20];
   const char* tag = "";
-  if (g_txPowerIdx == 0) tag = " (Battery)";
-  else if (g_txPowerIdx == kTxPowerStepCount - 1) tag = " (Max)";
+  if (g_txPowerIdx == 0) tag = tr(StrId::BLE_TX_BATTERY);
+  else if (g_txPowerIdx == kTxPowerStepCount - 1) tag = tr(StrId::BLE_TX_MAX);
   snprintf(buf, sizeof(buf), "%+d dBm%s", (int)kTxPowerSteps[g_txPowerIdx], tag);
   return buf;
 }

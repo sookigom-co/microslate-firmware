@@ -173,7 +173,7 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(BT_SCANNING,         "Scanning for devices", "기기 검색 중") \
   X(BT_UNAVAILABLE,      "Bluetooth did not start: restart the device", "블루투스 시작 실패. 기기를 다시 켜세요") \
   X(PAIRING_CODE,        "PAIRING CODE",    "페어링 코드") \
-  X(TYPE_PAIRING_CODE,   "Type this code on your keyboard, then press Enter on it", "키보드에서 이 코드를 입력하고 Enter를 누르세요") \
+  X(TYPE_PAIRING_CODE,   "Type this code on your keyboard, then press Enter on it", "키보드로 이 코드를 치고 Enter를 누르세요") \
   X(SEARCHING_FMT,       "Searching%s",     "검색 중%s") \
   X(FOUND_FMT,           "Found: %d",       "찾음: %d") \
   X(PAIRED_FMT,          "Paired: %s",      "등록됨: %s") \
@@ -186,7 +186,7 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(LOOKING_FOR_KB,      "Looking for keyboards...", "키보드를 찾는 중...") \
   X(PAIRING_MODE,        "Put your keyboard in pairing mode", "키보드를 페어링 모드로 바꾸세요") \
   X(NO_DEVICES,          "No devices found", "기기를 찾지 못했습니다") \
-  X(PAIRING_MODE_SCAN,   "Put your keyboard in pairing mode, then Scan", "키보드를 페어링 모드로 바꾼 뒤 검색하세요") \
+  X(PAIRING_MODE_SCAN,   "Put your keyboard in pairing mode, then Scan", "키보드를 페어링 모드로 두고 검색하세요") \
   X(FORGET_THIS_KB,      "Forget this keyboard?", "이 키보드를 삭제할까요?") \
   X(NO_PAIRED,           "No paired keyboards", "등록된 키보드가 없습니다") \
   X(OPEN_BT_SETTINGS,    "Open Bluetooth in Settings to scan and connect.", "설정의 블루투스에서 검색해 연결하세요.") \
@@ -202,12 +202,12 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(LAYED_NOTHING,       "nothing",         "없음") \
   X(LAYED_SPACE,         "space",           "공백") \
   X(LAYED_ACCENT_FMT,    "%s  accent",      "%s  악센트") \
-  X(LAYED_TYPE_HINT_FMT, "Type what %s should type, then Save.", "%s에 넣을 글자를 입력하고 저장하세요.") \
+  X(LAYED_TYPE_HINT_FMT, "Type what %s should type, then Save.", "%s: 글자 입력 후 저장하세요.") \
   X(LAYED_NOT_A_CHAR,    "That is not a character it can type", "입력할 수 없는 글자입니다") \
-  X(LAYED_TYPES_NOTHING_FMT, "%s types nothing now", "%s: 이제 아무것도 입력하지 않습니다") \
+  X(LAYED_TYPES_NOTHING_FMT, "%s types nothing now", "%s: 이제 입력 없음") \
   X(LAYED_NOW_TYPES_FMT, "%s now types %s", "%s: 이제 %s 입력") \
-  X(LAYED_NOW_TYPES_HIDDEN_FMT, "%s now types %s (the screen cannot show it)", "%s: 이제 %s 입력 (표시 불가)") \
-  X(LAYED_NOT_CHANGED_FMT, "%s is not changed, nothing to reset", "%s: 바꾸지 않아 되돌릴 것이 없습니다") \
+  X(LAYED_NOW_TYPES_HIDDEN_FMT, "%s now types %s (the screen cannot show it)", "%s: 이제 %s 입력 (안 보임)") \
+  X(LAYED_NOT_CHANGED_FMT, "%s is not changed, nothing to reset", "%s: 바뀐 것이 없습니다") \
   X(LAYED_RESET_TYPES_FMT, "%s is back to normal: types %s", "%s: 원래대로 (%s 입력)") \
   X(LAYED_RESET_FMT,     "%s is back to normal", "%s: 원래대로 돌아왔습니다") \
   /* wi-fi */ \
