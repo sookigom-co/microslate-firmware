@@ -46,8 +46,8 @@ void wifiHold(bool on);
 void wifiSetHotspot(bool on);
 bool wifiHotspotActive();
 
-// Saved networks, for the Wi-Fi tab of Settings (at most 4, in stored order). The preferred one is tried first by
-// background sync and Transfer.
+// Saved networks in /.config/wifi.json (shared with CrossPoint) for the Settings Wi-Fi tab: at most 8, in stored
+// order. The preferred one is tried first by background sync and Transfer.
 void wifiSavedRefresh();          // read them again (after a change made elsewhere)
 int  wifiSavedCount();
 const char* wifiSavedSsid(int i);
@@ -59,3 +59,5 @@ void wifiSavedForget(int i);
 // returns to Settings (no cloud screen).
 void wifiAddStart();
 bool wifiAdding();
+// Why the network just joined was not saved (shown on SAVE_PROMPT), or nullptr.
+const char* wifiSaveProblem();

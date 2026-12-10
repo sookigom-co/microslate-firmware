@@ -26,6 +26,8 @@ class Reader {
   // A number; `integral` is false when it has a fraction or an exponent.
   bool readNumber(double& out, bool* integral = nullptr);
   bool skipValue();
+  // Consumes a null and returns true; any other value stays unread.
+  bool readNull();
   // True when only whitespace follows the value read last.
   bool finish();
   bool ok() const { return !failed_; }

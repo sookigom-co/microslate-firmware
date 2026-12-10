@@ -192,6 +192,12 @@ bool Reader::expectLiteral(const char* word) {
   return true;
 }
 
+bool Reader::readNull() {
+  if (peek() != Type::Literal || strncmp(p_, "null", 4) != 0) return false;
+  p_ += 4;
+  return true;
+}
+
 bool Reader::skipValue() {
   double number = 0;
   switch (peek()) {

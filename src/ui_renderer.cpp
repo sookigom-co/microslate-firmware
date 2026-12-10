@@ -2266,9 +2266,9 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
 
       // Dots, not the password itself (privacy).
       const int pLen = getPasswordLen();
-      char dots[64];
-      for (int i = 0; i < pLen && i < 63; i++) dots[i] = '*';
-      dots[pLen < 63 ? pLen : 63] = '\0';
+      char dots[65];
+      for (int i = 0; i < pLen && i < 64; i++) dots[i] = '*';
+      dots[pLen < 64 ? pLen : 64] = '\0';
       drawClippedText(renderer, LIST_FONT_B, 22, boxY + 12, dots, sw - 50, tc);
       int cursorW = renderer.getSpaceWidth(LIST_FONT_B);
       if (cursorW < 2) cursorW = 8;
@@ -2336,6 +2336,13 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
     case SyncState::SAVE_PROMPT: {
       drawClippedText(renderer, LIST_FONT_L, 20, top, "Connected", sw - 40, tc, EpdFontFamily::BOLD);
       drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12, getSyncStatusText(), sw - 40, tc);
+      if (const char* problem = wifiSaveProblem()) {
+        drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + lhB + 20, "Not saved", sw - 40, tc,
+                        EpdFontFamily::BOLD);
+        drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + 2 * lhB + 30, problem, sw - 40, tc);
+        bar[0].label = "Continue";
+        break;
+      }
       drawClippedText(renderer, LIST_FONT_B, 20, top + lhL + 12 + lhB + 20, "Save this password?", sw - 40, tc,
                       EpdFontFamily::BOLD);
       bar[0].label = "No";
