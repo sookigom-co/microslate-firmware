@@ -194,6 +194,7 @@ static void deleteByteRange(int start, int end) {
   memmove(textBuffer + start, textBuffer + end, textLength - end);
   textLength -= (end - start);
   cursorPosition = start;
+  selectionAnchor = -1;   // an edit ends the selection, an empty one too
   textBuffer[textLength] = '\0';
   textChanged(start, end - start, 0);
 
@@ -342,10 +343,8 @@ void editorInsertText(const char* text) {
   else recordChange(cursorPosition, 0, text, (int)insertLen,
                     isOneChar(text, insertLen) ? edhist::Kind::Typing : edhist::Kind::Other);
   // Typing over a selection replaces it.
-  if (replacing) {
-    selectionAnchor = -1;
-    deleteByteRange(lo, hi);  // cursor now at lo
-  }
+  if (replacing) deleteByteRange(lo, hi);  // cursor now at lo
+  selectionAnchor = -1;   // an edit ends the selection, an empty one too
 
   // Shift text right
   MS_PROF("memmove");

@@ -183,7 +183,10 @@ void recordCompose(int at, const char* removed, int removedLen, const char* inse
   }
   Header h = headerAt(last);
   const int newInserted = h.insertedLen - removedLen + insertedLen;
-  if (newInserted == 0 && h.removedLen == 0) {   // the step's only syllable was undone jamo by jamo
+  const int kept = h.insertedLen - removedLen;   // the step's inserted bytes before the composed character
+  const uint8_t* old = g_buf + last + kHeader;
+  if (newInserted == h.removedLen && memcmp(old, old + h.removedLen, (size_t)kept) == 0 &&
+      (insertedLen == 0 || memcmp(old + kept, inserted, (size_t)insertedLen) == 0)) {   // the step changes nothing
     g_used = g_cur = last;
     g_groupOpen = false;
     return;

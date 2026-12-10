@@ -500,8 +500,10 @@ static bool takeBackFix() {
 
 static void handleEditorKey(uint8_t keyCode, uint8_t modifiers) {
   if (keyCode == HID_KEY_RIGHT_MOD_TAP) {   // a lone modifier tap is only ever the Hangul switch
-    if (!editorSdWarn && !editorMenu && !spellMenu && !editorExitPrompt && isHangulToggle(keyCode, modifiers))
+    if (!editorSdWarn && !editorMenu && !spellMenu && !editorExitPrompt && isHangulToggle(keyCode, modifiers)) {
+      g_acArmed = false;   // a switch ends the autocorrect take-back, as the other switch keys do
       toggleHangul();
+    }
     return;
   }
   touchEditorMenuClose();  // any key dismisses the touch context menu

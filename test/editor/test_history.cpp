@@ -172,6 +172,22 @@ static void testHangulBackspace() {
   CHECK(e.t == "가" && stepCount() == 2);
 }
 
+// A jamo typed over a selection, then a second jamo and Backspace: the composed step that changes nothing goes away.
+static void testHangulOverSelection() {
+  fresh(1 << 16);
+  hangulCommit();
+  Ed e;
+  typeAll(e, "abc");
+  const HangulEdit h = hangulInput(hangulJamoForKey((uint8_t)(0x04 + 'b' - 'a'), false));   // ㅠ over "abc"
+  e.replace(0, 3, std::string(h.commit) + h.preedit);
+  typeKo(e, "g<");   // ㅠ ends, ㅎ starts and is taken back
+  CHECK(e.t == "ㅠ" && stepCount() == 2);
+  CHECK(e.u() && e.t == "abc");
+  CHECK(e.u() && e.t == "");
+  CHECK(!e.u());
+  hangulCommit();
+}
+
 // Composing into a full history drops old steps and keeps whole words.
 static void testHangulFull() {
   fresh(200);
@@ -357,6 +373,7 @@ int main() {
   testWords();
   testHangulWords();
   testHangulBackspace();
+  testHangulOverSelection();
   testHangulFull();
   testDeletesAndPaste();
   testCursorMoveSplits();
