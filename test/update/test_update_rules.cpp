@@ -24,6 +24,7 @@ static void testTagNumber() {
   CHECK(tagNumber("v2.0.0-ms1") > tagNumber("v2.0.0"));
   CHECK(tagNumber("v1.6.1-ms1") < tagNumber("v2.0.0-ms1"));
   CHECK(tagNumber("v2.0.0-rc3") == tagNumber("v2.0.0"));   // anything else after the version is ignored
+  CHECK(tagNumber("3.0.5-ko.1") == tagNumber("3.0.5"));
   CHECK(tagNumber("") == 0);
   CHECK(tagNumber(nullptr) == 0);
   CHECK(tagNumber("latest") == 0);
@@ -53,6 +54,8 @@ static void testFirmwareNewer() {
   CHECK(firmwareNewer("v3.0.10", "3.0.9"));
   CHECK(!firmwareNewer("3.0.5", "3.0.5"));   // that version runs: no notice
   CHECK(!firmwareNewer("3.0.4", "3.0.5"));
+  CHECK(firmwareNewer("3.0.6", "3.0.5-ko.1"));
+  CHECK(!firmwareNewer("3.0.5", "3.0.5-ko.1"));   // the Korean build counts as its base version
   CHECK(!firmwareNewer("", "3.0.5"));
   CHECK(!firmwareNewer("junk", "3.0.5"));
 }
