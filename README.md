@@ -54,8 +54,8 @@ BLE, Bluetooth Low Energy, or "works with iPad". Tested on v3 with the Logitech 
   between writing and reading from the main menu.
 - **Sleep screen**: the built-in screen, or your own pictures sent from a phone.
 - **Screen language**: Korean (한국어, the default) or English, for menus, messages and the Transfer pages
-  (Settings > Display > Language). Note titles, file names and key names stay as they are. Korean covers the X4 and
-  X3 screens; other devices still show some English.
+  (Settings > Display > Language). Note titles, file names and key names stay as they are. The Korean screens are
+  checked on the X4; other devices still show some English.
 - **Touch** on the Sticky and X4 Pro: lists, buttons, and tapping into the text.
 - **Files**: `.txt` or `.md` notes in `/notes/` on the card, readable by any text editor. Notes written on Windows keep
   their line endings.
@@ -270,7 +270,7 @@ MicroSlate includes work from the community. Thank you to:
   [Leticia-NdO/ardosia-firmware](https://github.com/Leticia-NdO/ardosia-firmware)
 - **[eunchurn](https://github.com/eunchurn)** (Eunchurn Park): the MicroSlate 2.1 Korean edition, with 두벌식 Hangul
   input, the RIDIBatang font and the Korean screens. This branch ports it to v3.
-  [crosspoint-reader-ko/microslate-firmware](https://github.com/crosspoint-reader-ko/microslate-firmware)
+  [crosspoint-reader-ko/microslate-firmware, `feature/korean-input`](https://github.com/crosspoint-reader-ko/microslate-firmware/tree/feature/korean-input)
 
 Built on the [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), with libraries from
 [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader), [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino)
