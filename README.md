@@ -53,6 +53,9 @@ BLE, Bluetooth Low Energy, or "works with iPad". Tested on v3 with the Logitech 
 - **E-reader next to MicroSlate** (Sticky, X4 Pro, X4 Classic): install CrossPoint or CrossInk from Settings and switch
   between writing and reading from the main menu.
 - **Sleep screen**: the built-in screen, or your own pictures sent from a phone.
+- **Screen language**: Korean (한국어, the default) or English, for menus, messages and the Transfer pages
+  (Settings > Display > Language). Note titles, file names and key names stay as they are. Korean covers the X4 and
+  X3 screens; other devices still show some English.
 - **Touch** on the Sticky and X4 Pro: lists, buttons, and tapping into the text.
 - **Files**: `.txt` or `.md` notes in `/notes/` on the card, readable by any text editor. Notes written on Windows keep
   their line endings.
@@ -133,7 +136,7 @@ autosave and is cleared when another note opens.
 | Wi-Fi | Saved networks, Add a network |
 | Bluetooth | Bluetooth (pair a keyboard), Paired keyboards, BLE power |
 | Keyboard | Keyboard layout, Edit keyboard layout |
-| Display | Orientation, Dark mode, Sleep screen, Frontlight (X4 Pro), Refresh (E1001: Clear or Fast) |
+| Display | Orientation, Dark mode, Sleep screen, Language (English or 한국어), Frontlight (X4 Pro), Refresh (E1001: Clear or Fast) |
 
 **BLE power** sets the radio's transmit power. Leave it at the lowest step (best battery life) unless a keyboard drops
 out at a distance.
@@ -265,6 +268,9 @@ MicroSlate includes work from the community. Thank you to:
 - **[Leticia-NdO](https://github.com/Leticia-NdO)**: text selection and clipboard, and the LE Secure Connections and
   bond-race fixes for pairing, from the Ardosia firmware.
   [Leticia-NdO/ardosia-firmware](https://github.com/Leticia-NdO/ardosia-firmware)
+- **[eunchurn](https://github.com/eunchurn)** (Eunchurn Park): the MicroSlate 2.1 Korean edition, with 두벌식 Hangul
+  input, the RIDIBatang font and the Korean screens. This branch ports it to v3.
+  [crosspoint-reader-ko/microslate-firmware](https://github.com/crosspoint-reader-ko/microslate-firmware)
 
 Built on the [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), with libraries from
 [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader), [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino)
