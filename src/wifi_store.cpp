@@ -8,8 +8,8 @@ namespace wifi_store {
 
 namespace {
 
-// The file nests 3 deep: object, array, object.
-constexpr int MAX_JSON_DEPTH = 3;
+// The file nests 3 deep; the rest is room for nested members a later CrossPoint may add.
+constexpr int MAX_JSON_DEPTH = small_json::Reader::MAX_DEPTH;
 // Base64 of MAX_PASSWORD_BYTES bytes is 88 characters; a longer value is taken as too long.
 constexpr size_t MAX_OBF_CHARS = 127;
 constexpr char BASE64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

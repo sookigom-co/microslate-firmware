@@ -114,6 +114,8 @@ static void testDroppedEntries() {
   // No SSID, an empty one, or one over 32 bytes.
   CHECK(parse(R"({"credentials":[{"password":"x"},{"ssid":""},{"ssid":")" + std::string(33, 's') + "\"}]}").count == 0);
   CHECK(parse(R"({"credentials":[{"ssid":")" + std::string(32, 's') + "\"}]}").count == 1);
+  // Nested members a later CrossPoint may add are skipped.
+  CHECK(one(R"("password":"p","meta":{"a":[{"b":1}]})").count == 1);
   // Not an object.
   CHECK(parse(R"({"credentials":[1,"x",null,{"ssid":"Net"}]})").count == 1);
 }

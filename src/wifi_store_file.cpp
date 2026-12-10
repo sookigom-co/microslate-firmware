@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <SDCardManager.h>
 #include <esp_mac.h>
 
 #include <cstring>
@@ -6,7 +7,6 @@
 #include <new>
 
 #include "config.h"
-#include "sd_safe.h"
 #include "shared_json_file.h"
 #include "wifi_store.h"
 
@@ -47,7 +47,10 @@ FileState load(List& list) {
       return FileState::Loaded;
     case Source::Tmp:
       DBG_PRINTLN("[WIFI] wifi.json taken from the .tmp of a cut-short save");
-      if (!sdPromoteTmp(PATH, TMP_PATH, false)) DBG_PRINTLN("[WIFI] wifi.json.tmp could not be renamed");
+      // The .tmp is the only good copy: it is renamed, never removed.
+      if ((SdMan.exists(PATH) && !SdMan.remove(PATH)) || !SdMan.rename(TMP_PATH, PATH)) {
+        DBG_PRINTLN("[WIFI] wifi.json.tmp could not be renamed");
+      }
       return FileState::Loaded;
     case Source::None:
       list = List{};
