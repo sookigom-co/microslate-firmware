@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "config.h"
+#include "i18n.h"
 #include "input_handler.h"
 #include "keyboard_layout.h"
 #include "sd_backup.h"
@@ -25,6 +26,8 @@ namespace uiprefs {
 namespace {
 
 constexpr const char* kSdCopy = MS_CONFIG_DIR "/ui_prefs.json";
+// Fits every entry at 3 digits and a 39-byte layout file name with every byte escaped (237 bytes).
+constexpr size_t kSdCopySize = 240;
 
 // One setting that fits in a byte. NVS keeps a bool as a byte too (Preferences::putBool is putUChar), so every
 // entry is read and written as a byte and the keys keep their names and types from older firmware.
@@ -51,6 +54,7 @@ const Pref kPrefs[] = {
     {"acorr", "acorr", 0, [] { return (uint8_t)autocorrectOn; }, [](uint8_t v) { autocorrectOn = v != 0; }},
     {"updChk", "updChk", 1, [] { return (uint8_t)updnotice::enabled; }, [](uint8_t v) { updnotice::enabled = v != 0; }},
     {"hangul", "hangul", 0, [] { return (uint8_t)inputHangulModeStored(); }, [](uint8_t v) { inputSetHangulMode(v != 0); }},
+    {"lang", "lang", 1, [] { return (uint8_t)getLanguage(); }, [](uint8_t v) { setLanguage(languageFromIndex(v)); }},
 };
 constexpr size_t kCount = sizeof(kPrefs) / sizeof(kPrefs[0]);
 
@@ -68,7 +72,7 @@ void rememberSaved() {
 }
 
 void writeSdCopy() {
-  static char buf[224];
+  static char buf[kSdCopySize];
   strcpy(buf, "{");
   for (const Pref& p : kPrefs) {
     char item[32];
@@ -95,7 +99,7 @@ void load() {
 
 bool restoreFromSd() {
   if (g_nvs.isKey("orient")) return false;
-  static char buf[224];   // the size writeSdCopy uses
+  static char buf[kSdCopySize];
   if (!sdReadFile(kSdCopy, buf, sizeof(buf))) return false;
   for (const Pref& p : kPrefs) {
     const int v = jsonGetInt(buf, p.jsonKey);

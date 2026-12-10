@@ -2,6 +2,7 @@
 
 #include "ble_keyboard.h"
 #include "config.h"
+#include "i18n.h"
 #include "frontlight.h"
 #include "screen_refresh.h"
 #include "input_handler.h"   // editorMenu (the Shortcuts page)
@@ -47,23 +48,24 @@ int wrap(int v, int dir, int n) { return (v + dir + n) % n; }
 // ---- Value rows ----
 
 void orientationValue(char* out, size_t n) {
-  static const char* kNames[4] = {"Portrait", "Landscape CW", "Inverted", "Landscape CCW"};
-  snprintf(out, n, "%s", kOrientationLocked ? "Landscape (fixed)" : kNames[static_cast<int>(currentOrientation) & 3]);
+  static constexpr StrId kNames[4] = {StrId::ORIENT_PORTRAIT, StrId::ORIENT_LAND_CW, StrId::ORIENT_INVERTED,
+                                      StrId::ORIENT_LAND_CCW};
+  snprintf(out, n, "%s", kOrientationLocked ? "Landscape (fixed)" : tr(kNames[static_cast<int>(currentOrientation) & 3]));
 }
 void orientationStep(int dir) { currentOrientation = static_cast<Orientation>(wrap(static_cast<int>(currentOrientation), dir, 4)); }
 
-void darkModeValue(char* out, size_t n) { snprintf(out, n, "%s", darkMode ? "Dark" : "Light"); }
+void darkModeValue(char* out, size_t n) { snprintf(out, n, "%s", tr(darkMode ? StrId::DARK : StrId::LIGHT)); }
 void darkModeStep(int) { darkMode = !darkMode; }
 
 void writingModeValue(char* out, size_t n) {
-  static const char* kNames[3] = {"Normal", "Typewriter", "Pagination"};
-  snprintf(out, n, "%s", kNames[static_cast<int>(writingMode) % 3]);
+  static constexpr StrId kNames[3] = {StrId::MODE_NORMAL, StrId::MODE_TYPEWRITER, StrId::MODE_PAGINATION};
+  snprintf(out, n, "%s", tr(kNames[static_cast<int>(writingMode) % 3]));
 }
 void writingModeStep(int dir) { writingMode = static_cast<WritingMode>(wrap(static_cast<int>(writingMode), dir, 3)); }
 
 void fontSizeValue(char* out, size_t n) {
-  static const char* kNames[3] = {"Small", "Medium", "Large"};
-  snprintf(out, n, "%s", kNames[static_cast<int>(fontSize) % 3]);
+  static constexpr StrId kNames[3] = {StrId::SIZE_SMALL, StrId::SIZE_MEDIUM, StrId::SIZE_LARGE};
+  snprintf(out, n, "%s", tr(kNames[static_cast<int>(fontSize) % 3]));
 }
 void fontSizeStep(int dir) { fontSize = static_cast<FontSize>(wrap(static_cast<int>(fontSize), dir, 3)); }
 
@@ -78,7 +80,7 @@ void autocorrectStep(int) { autocorrectOn = !autocorrectOn; }
 
 void layoutValue(char* out, size_t n) {
   // A file with mistakes says so; the details are in /.config/microslate/layout-problems.txt.
-  if (keyboardLayoutProblems() > 0) snprintf(out, n, "%s (see problems)", keyboardLayoutShortName());
+  if (keyboardLayoutProblems() > 0) snprintf(out, n, tr(StrId::LAYOUT_PROBLEMS_FMT), keyboardLayoutShortName());
   else snprintf(out, n, "%s", keyboardLayoutName());
 }
 void layoutStep(int dir) { dir > 0 ? keyboardLayoutNext() : keyboardLayoutPrev(); }
@@ -92,15 +94,18 @@ void frontlightStep(int dir) { light::cycle(dir); }
 void refreshValue(char* out, size_t n) { snprintf(out, n, "%s", refresh::label()); }
 void refreshStep(int dir) { refresh::cycle(dir); }
 
-void wordCountValue(char* out, size_t n) { snprintf(out, n, "%s", showWordCount ? "Shown" : "Hidden"); }
+void wordCountValue(char* out, size_t n) { snprintf(out, n, "%s", tr(showWordCount ? StrId::SHOWN : StrId::HIDDEN)); }
 void wordCountStep(int) { showWordCount = !showWordCount; }
 
-void focusValue(char* out, size_t n) { snprintf(out, n, "%s", cleanMode ? "On" : "Off"); }
+void focusValue(char* out, size_t n) { snprintf(out, n, "%s", tr(cleanMode ? StrId::VALUE_ON : StrId::VALUE_OFF)); }
 void focusStep(int) { cleanMode = !cleanMode; }
+
+void languageValue(char* out, size_t n) { snprintf(out, n, "%s", languageName(getLanguage())); }
+void languageStep(int) { setLanguage(languageNext(getLanguage())); }
 
 // ---- Rows that open a screen ----
 
-void bluetoothValue(char* out, size_t n) { snprintf(out, n, "%s", isKeyboardConnected() ? "Connected" : "Not connected"); }
+void bluetoothValue(char* out, size_t n) { snprintf(out, n, "%s", tr(isKeyboardConnected() ? StrId::CONNECTED : StrId::NOT_CONNECTED)); }
 void bluetoothOpen() {
   bluetoothDeviceSelection = 0;
   btShowAllDevices = false;   // filtered by default (see the note at its definition)
@@ -109,9 +114,9 @@ void bluetoothOpen() {
 
 void pairedValue(char* out, size_t n) {
   const int count = getPairedKeyboardCount();
-  if (count == 0) snprintf(out, n, "None");
-  else if (count == 1) snprintf(out, n, "1 keyboard");
-  else snprintf(out, n, "%d keyboards", count);
+  if (count == 0) snprintf(out, n, "%s", tr(StrId::NONE));
+  else if (count == 1) snprintf(out, n, "%s", tr(StrId::ONE_KEYBOARD));
+  else snprintf(out, n, tr(StrId::KEYBOARDS_FMT), count);
 }
 void pairedOpen() {
   pairedKeyboardSelection = 0;
@@ -121,7 +126,7 @@ void pairedOpen() {
 
 void layoutEditValue(char* out, size_t n) {
   const int changed = keyboardLayoutChangedCount();
-  if (changed > 0) snprintf(out, n, "%d changed", changed);
+  if (changed > 0) snprintf(out, n, tr(StrId::KEYS_CHANGED_FMT), changed);
 }
 void layoutEditOpen() {
   layoutEdKey = -1;
@@ -179,75 +184,76 @@ bool hasFrontlight() { return light::present(); }        // X4 Pro
 bool hasRefreshChoice() { return refresh::present(); }   // E1001
 
 struct Setting {
-  const char* label;
+  StrId label;
   bool (*shown)();                       // whether this device has the row
   void (*value)(char* out, size_t n);    // the value on the right; nullptr: none
   void (*step)(int dir);                 // Value rows
   void (*open)();                        // Opens rows
 };
 
-constexpr Setting kWritingMode = {"Writing mode", always, writingModeValue, writingModeStep, nullptr};
-constexpr Setting kFontSize = {"Font size", always, fontSizeValue, fontSizeStep, nullptr};
-constexpr Setting kSpellcheck = {"Spellcheck", hasSpellcheck, spellcheckValue, spellcheckStep, nullptr};
-constexpr Setting kAutocorrect = {"Autocorrect", hasSpellcheck, autocorrectValue, autocorrectStep, nullptr};
-constexpr Setting kLayout = {"Keyboard layout", always, layoutValue, layoutStep, nullptr};
+constexpr Setting kWritingMode = {StrId::SET_WRITING_MODE, always, writingModeValue, writingModeStep, nullptr};
+constexpr Setting kFontSize = {StrId::SET_FONT_SIZE, always, fontSizeValue, fontSizeStep, nullptr};
+constexpr Setting kSpellcheck = {StrId::SET_SPELLCHECK, hasSpellcheck, spellcheckValue, spellcheckStep, nullptr};
+constexpr Setting kAutocorrect = {StrId::SET_AUTOCORRECT, hasSpellcheck, autocorrectValue, autocorrectStep, nullptr};
+constexpr Setting kLayout = {StrId::SET_LAYOUT, always, layoutValue, layoutStep, nullptr};
 
 constexpr Setting kEditor[] = {
     kWritingMode,
     kFontSize,
-    {"New notes", always, newNotesValue, newNotesStep, nullptr},
+    {StrId::SET_NEW_NOTES, always, newNotesValue, newNotesStep, nullptr},
     kSpellcheck,
     kAutocorrect,
-    {"My words", hasSpellcheck, myWordsValue, nullptr, myWordsOpen},
+    {StrId::SET_MY_WORDS, hasSpellcheck, myWordsValue, nullptr, myWordsOpen},
 };
 constexpr Setting kBluetooth[] = {
-    {"Bluetooth", always, bluetoothValue, nullptr, bluetoothOpen},
-    {"Paired keyboards", always, pairedValue, nullptr, pairedOpen},
-    {"BLE power", always, blePowerValue, blePowerStep, nullptr},
+    {StrId::SET_BLUETOOTH, always, bluetoothValue, nullptr, bluetoothOpen},
+    {StrId::SET_PAIRED, always, pairedValue, nullptr, pairedOpen},
+    {StrId::SET_BLE_POWER, always, blePowerValue, blePowerStep, nullptr},
 };
 constexpr Setting kKeyboard[] = {
     kLayout,
-    {"Edit keyboard layout", always, layoutEditValue, nullptr, layoutEditOpen},
+    {StrId::SET_EDIT_LAYOUT, always, layoutEditValue, nullptr, layoutEditOpen},
 };
 constexpr Setting kDisplay[] = {
-    {"Orientation", always, orientationValue, orientationStep, nullptr},
-    {"Dark mode", always, darkModeValue, darkModeStep, nullptr},
-    {"Sleep screen", always, sleepScreenValue, nullptr, sleepScreenOpen},
-    {"Frontlight", hasFrontlight, frontlightValue, frontlightStep, nullptr},
-    {"Refresh", hasRefreshChoice, refreshValue, refreshStep, nullptr},
+    {StrId::SET_ORIENTATION, always, orientationValue, orientationStep, nullptr},
+    {StrId::SET_DARK_MODE, always, darkModeValue, darkModeStep, nullptr},
+    {StrId::SLEEP_SCREEN, always, sleepScreenValue, nullptr, sleepScreenOpen},
+    {StrId::SET_LANGUAGE, always, languageValue, languageStep, nullptr},
+    {StrId::SET_FRONTLIGHT, hasFrontlight, frontlightValue, frontlightStep, nullptr},
+    {StrId::SET_REFRESH, hasRefreshChoice, refreshValue, refreshStep, nullptr},
 };
 
 // The editor menu (Ctrl+M): the writing settings, and the Shortcuts page.
 constexpr Setting kEditorMenu[] = {
     kWritingMode,
     kFontSize,
-    {"Word count", always, wordCountValue, wordCountStep, nullptr},
-    {"Focus mode", always, focusValue, focusStep, nullptr},
+    {StrId::SET_WORD_COUNT, always, wordCountValue, wordCountStep, nullptr},
+    {StrId::SET_FOCUS_MODE, always, focusValue, focusStep, nullptr},
     kLayout,
     kSpellcheck,
     kAutocorrect,
-    {"Shortcuts", always, nullptr, nullptr, shortcutsOpen},
+    {StrId::SHORTCUTS, always, nullptr, nullptr, shortcutsOpen},
 };
 
 // The Wi-Fi tab's last row, under "+ Add a network".
-constexpr Setting kUpdate = {"Firmware update", always, updateValue, nullptr, updateOpen};
+constexpr Setting kUpdate = {StrId::SET_FW_UPDATE, always, updateValue, nullptr, updateOpen};
 // Under it on devices with reader builds (dual boot).
-constexpr Setting kReader = {"Reader", readers::supported, readerValue, nullptr, readerOpen};
+constexpr Setting kReader = {StrId::SET_READER, readers::supported, readerValue, nullptr, readerOpen};
 // The last row: the daily check (on by default; it only runs with a saved network).
-constexpr Setting kCheckUpdates = {"Check for updates", fwupdate::supported, checkUpdatesValue, checkUpdatesStep, nullptr};
+constexpr Setting kCheckUpdates = {StrId::SET_CHECK_UPDATES, fwupdate::supported, checkUpdatesValue, checkUpdatesStep, nullptr};
 
 struct Tab {
-  const char* name;
+  StrId name;
   const Setting* rows;   // nullptr: the Wi-Fi tab, built from the saved networks
   int count;
 };
 
 template <size_t N>
-constexpr Tab tab(const char* name, const Setting (&rows)[N]) { return {name, rows, static_cast<int>(N)}; }
+constexpr Tab tab(StrId name, const Setting (&rows)[N]) { return {name, rows, static_cast<int>(N)}; }
 
 constexpr Tab kTabs[kSettingsTabCount] = {
-    tab("Editor", kEditor), {"Wi-Fi", nullptr, 0}, tab("Bluetooth", kBluetooth), tab("Keyboard", kKeyboard),
-    tab("Display", kDisplay),
+    tab(StrId::TAB_EDITOR, kEditor), {StrId::TAB_WIFI, nullptr, 0}, tab(StrId::TAB_BLUETOOTH, kBluetooth),
+    tab(StrId::TAB_KEYBOARD, kKeyboard), tab(StrId::TAB_DISPLAY, kDisplay),
 };
 
 // The entry shown at `row` of a list (rows a device does not have are skipped), and how many are shown.
@@ -283,7 +289,7 @@ constexpr int kEditorMenuCount = static_cast<int>(sizeof(kEditorMenu) / sizeof(k
 
 }  // namespace
 
-const char* settingsTabName(int tab) { return (tab >= 0 && tab < kSettingsTabCount) ? kTabs[tab].name : ""; }
+const char* settingsTabName(int tab) { return (tab >= 0 && tab < kSettingsTabCount) ? tr(kTabs[tab].name) : ""; }
 
 int settingsTabRows(int tab) {
   // Saved networks, Add a network, Firmware update (, Reader, Check for updates).
@@ -310,9 +316,9 @@ SettingKind settingKind(int tab, int row) {
 const char* settingLabel(int tab, int row) {
   switch (settingKind(tab, row)) {
     case SettingKind::SavedWifi: return wifiSavedSsid(row);
-    case SettingKind::AddWifi: return "+  Add a network";
+    case SettingKind::AddWifi: return tr(StrId::ADD_NETWORK_ROW);
     case SettingKind::None: return "";
-    default: return rowSetting(tab, row)->label;
+    default: return tr(rowSetting(tab, row)->label);
   }
 }
 
@@ -321,8 +327,8 @@ void settingValue(int tab, int row, char* out, size_t size) {
   out[0] = '\0';
   switch (settingKind(tab, row)) {
     case SettingKind::SavedWifi:
-      if (wifiSavedConnected(row)) snprintf(out, size, "Connected");
-      else if (wifiSavedPreferred(row) && wifiSavedCount() > 1) snprintf(out, size, "Tried first");
+      if (wifiSavedConnected(row)) snprintf(out, size, "%s", tr(StrId::CONNECTED));
+      else if (wifiSavedPreferred(row) && wifiSavedCount() > 1) snprintf(out, size, "%s", tr(StrId::TRIED_FIRST));
       break;
     case SettingKind::Value:
     case SettingKind::Opens: {
@@ -362,7 +368,7 @@ bool editorMenuOpensPage(int row) {
 
 const char* editorMenuLabel(int row) {
   const Setting* s = shownRow(kEditorMenu, kEditorMenuCount, row);
-  return s ? s->label : "";
+  return s ? tr(s->label) : "";
 }
 
 void editorMenuValue(int row, char* out, size_t size) {
