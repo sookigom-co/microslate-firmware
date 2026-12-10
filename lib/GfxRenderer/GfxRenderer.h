@@ -57,6 +57,10 @@ class GfxRenderer {
 
   // Setup
   void insertFont(int fontId, EpdFontFamily font);
+  const EpdFontFamily* getFontFamily(int fontId) const {
+    const auto it = fontMap.find(fontId);
+    return it == fontMap.end() ? nullptr : &it->second;
+  }
 
   // Panel inset, in the panel's native landscape frame: a band the device's case covers (X4 Pro). Drawing moves inside
   // it and getScreenWidth()/getScreenHeight() shrink to match; 0 everywhere (the default) changes nothing.
