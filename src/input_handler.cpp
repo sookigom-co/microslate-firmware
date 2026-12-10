@@ -499,6 +499,11 @@ static bool takeBackFix() {
 }
 
 static void handleEditorKey(uint8_t keyCode, uint8_t modifiers) {
+  if (keyCode == HID_KEY_RIGHT_MOD_TAP) {   // a lone modifier tap is only ever the Hangul switch
+    if (!editorSdWarn && !editorMenu && !spellMenu && !editorExitPrompt && isHangulToggle(keyCode, modifiers))
+      toggleHangul();
+    return;
+  }
   touchEditorMenuClose();  // any key dismisses the touch context menu
   const bool acArmed = g_acArmed;   // only the very next key can take a fix back
   g_acArmed = false;
@@ -881,6 +886,7 @@ static uint8_t barKey(int idx, uint8_t third, uint8_t fourth) {
 
 static void dispatchEvent(const KeyEvent& event) {
   if (!event.pressed) return;
+  if (event.keyCode == HID_KEY_RIGHT_MOD_TAP && currentState != UIState::TEXT_EDITOR) return;
   DBG_PRINTF("[KEY] 0x%02x mods 0x%02x screen %d delete-ask %d select %d\n", event.keyCode, event.modifiers,
              (int)currentState, (int)deleteConfirmPending, (int)deleteSelectMode);
 
