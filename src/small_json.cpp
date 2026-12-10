@@ -99,7 +99,8 @@ bool Reader::readString(char* out, const size_t outCap, bool* cut) {
   };
   for (;;) {
     const unsigned char c = static_cast<unsigned char>(*p_);
-    if (c == '\0' || c < 0x20) return fail();
+    // Raw control bytes are taken as they are: ArduinoJson writes all but \b \f \n \r \t unescaped.
+    if (c == '\0') return fail();
     p_++;
     if (c == '"') break;
     if (c != '\\') {

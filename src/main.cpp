@@ -244,10 +244,11 @@ static void logHeap() {
   static unsigned long next = 5000;
   if (millis() < next) return;
   next = millis() + 30000;
-  DBG_PRINTF("[HEAP] up=%lus screen=%d ble=%d free=%u largest=%u lowest=%u\n", millis() / 1000, (int)currentState,
-             (int)getConnectionState(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+  DBG_PRINTF("[HEAP] up=%lus screen=%d ble=%d free=%u largest=%u lowest=%u stack_left=%u\n", millis() / 1000,
+             (int)currentState, (int)getConnectionState(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)uxTaskGetStackHighWaterMark(nullptr));
 }
 #endif
 
@@ -402,6 +403,7 @@ void enterDeepSleep(SleepReason reason) {
 
   // Stop the BLE controller: left running it arms an RTC timer wakeup, so the
   // device woke itself a few seconds after "sleeping" (wake cause = TIMER).
+  bleFlushSharedList();
   if (NimBLEDevice::isInitialized()) NimBLEDevice::deinit(true);
 
   display.deepSleep();     // Power down display first

@@ -257,11 +257,19 @@ static void testReader() {
     CHECK(in.readString(s, sizeof(s), &cut) && cut && strcmp(s, "abc") == 0);
     CHECK(in.finish());
   }
-  const char* bad[] = {"01", "1.", "-", "1e", "tru", "\"a\tb\"", "\"\\x\"", "\"\\u12\"", "{\"a\" 1}", "[1 2]", "{,}"};
+  const char* bad[] = {"01", "1.", "-", "1e", "tru", "\"ab", "\"\\x\"", "\"\\u12\"", "{\"a\" 1}", "[1 2]", "{,}"};
   for (const char* text : bad) {
     small_json::Reader in(text, 2);
     CHECK(!(in.skipValue() && in.finish()));
   }
+  {
+    // CrossPoint's ArduinoJson leaves control bytes other than \b \f \n \r \t unescaped.
+    small_json::Reader in("\"a\x01\x1f\tb\"", 1);
+    char s[8];
+    CHECK(in.readString(s, sizeof(s)) && strcmp(s, "a\x01\x1f\tb") == 0 && in.finish());
+  }
+  const List raw = parse("{\"devices\":[{\"addr\":\"aa:bb:cc:dd:ee:01\",\"name\":\"k\x01\x7f\",\"addrType\":0}]}");
+  CHECK(raw.count == 1 && strcmp(raw.devices[0].name, "k\x01\x7f") == 0);
   small_json::Reader deep("[[[]]]", 2);
   CHECK(!deep.skipValue());
 }

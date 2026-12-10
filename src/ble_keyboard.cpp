@@ -1418,6 +1418,13 @@ void bleSetup() {
   }
 }
 
+// Sleep: the deferred list write, once, on the main task when the connect task has finished.
+void bleFlushSharedList() {
+  if (bleStartFailed || !sharedListWritePending || connectTaskHandle != nullptr) return;
+  sharedListWritePending = false;
+  if (!writeSharedList()) DBG_PRINTLN("[BLE] bluetooth.json not written before sleep");
+}
+
 void bleLoop() {
   if (bleStartFailed) return;
   // The list's deferred write, on the main task (SPI owner) once the connect task has exited.
