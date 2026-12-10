@@ -8,6 +8,7 @@
 #include "EpdFont.h"
 #include "EpdFontFamily.h"
 #include "i18n.h"
+#include "transfer/transfer_rules.h"
 #include "transfer/sleep_page.h"
 #include "transfer/sleep_page_ko.h"
 #include "transfer/transfer_page.h"
@@ -192,6 +193,19 @@ static int textWidth(Font f, bool bold, const std::string& s) {
 }
 
 static constexpr int P = 480, L = 800;   // screen widths
+
+// `n` times the widest character of `chars` in `f`: the widest access code or hotspot name an address can show.
+static std::string widest(Font f, const char* chars, int n) {
+  char best = chars[0];
+  for (const char* c = chars; *c; c++)
+    if (textWidth(f, false, std::string(1, *c)) > textWidth(f, false, std::string(1, best))) best = *c;
+  return std::string(n, best);
+}
+static const std::string kIpCodeUi = "192.168.100.100|" + widest(UI, transfer::kCodeAlphabet, transfer::kCodeLen);
+static const std::string kIpCodeSmall = "192.168.4.1|" + widest(SMALL, transfer::kCodeAlphabet, transfer::kCodeLen);
+static const std::string kHotspotName = "MicroSlate-" + widest(UI, "0123456789ABCDEF", 4);
+// Portrait hotspot text beside the QR code: page code 29 modules x 7 px, Wi-Fi code 33 x 6 px (drawXferBlock).
+static constexpr int kPageText = P - 40 - 29 * 7 - 16, kJoinText = P - 40 - 33 * 6 - 16;
 static const Slot kSlots[] = {
     // Header title: drawScreenHeader, FONT_SMALL bold, sw - 90.
     {StrId::NOTES, SMALL, true, P - 90, L - 90, nullptr},
@@ -301,6 +315,7 @@ static const Slot kSlots[] = {
     {StrId::NO_DEVICES, UI, true, P - 40, L - 40, nullptr},
     {StrId::PAIRING_MODE_SCAN, SMALL, false, P - 40, L - 40, nullptr},
     {StrId::SCAN, UI, false, (P - 10) / 2 - 3 - 20, (L - 10) / 2 - 3 - 20, nullptr},
+    {StrId::PAIRED_FMT, SMALL, false, P / 2 - 10, L / 2 - 10, "Keychron K3 Pro"},
     // Paired keyboards: forget prompt, empty list.
     {StrId::FORGET_THIS_KB, UI, true, P - 40, L - 40, nullptr},
     {StrId::NO_PAIRED, UI, true, P - 40, L - 40, nullptr},
@@ -391,6 +406,7 @@ static const Slot kSlots[] = {
     {StrId::SYNC_READ_NOTES, UI, false, P - 40, L - 40, nullptr},
     {StrId::SYNC_MASS_DELETE, UI, false, P - 40, L - 40, nullptr},
     {StrId::SYNC_LOST_FMT, UI, false, P - 40, L - 40, "OneDrive 2"},
+    {StrId::SYNC_START_FAILED_FMT, UI, false, P - 40, L - 40, "invalid_grant"},
     {StrId::ERR_SIGN_IN_EXPIRED, UI, false, P - 40, L - 40, nullptr},
     {StrId::ERR_BUSY_FMT, UI, false, P - 40, L - 40, "OneDrive 2"},
     {StrId::NO_SAVED_WIFI, UI, false, P - 40, L - 40, nullptr},
@@ -413,6 +429,7 @@ static const Slot kSlots[] = {
     {StrId::CLOUD_NOT_SYNCED_FMT, SMALL, false, P - 64 - 120, L - 64 - 120, "OneDrive 2"},
     {StrId::NOT_SYNCED_FMT, SMALL, false, P - 64 - 120, L - 64 - 120, "날짜 미설정"},
     {StrId::SYNCING_WITH_FMT, UI, true, P - 40, L - 40, "OneDrive 2"},
+    // "OneDrive 2" is the longest built name; Google Drive (not built, no MS_GOOGLE_CLIENT_ID) would cut these.
     {StrId::HOLD_UNREACHABLE_FMT, UI, true, P - 40, L - 40, "OneDrive 2"},
     {StrId::HOLD_SLOW_FMT, UI, true, P - 40, L - 40, "OneDrive 2"},
     // Transfer: header, big line (bold, sw - 40), lines (sw - 40), the key hint (FONT_SMALL, sw - 20).
@@ -430,18 +447,16 @@ static const Slot kSlots[] = {
     {StrId::HINT_SELECT_DOWN_EXIT_FMT, SMALL, false, P - 20, L - 20, "핫스팟|Wi-Fi 설정"},
     {StrId::HINT_SELECT_EXIT_FMT, SMALL, false, P - 20, L - 20, "핫스팟 사용"},
     {StrId::HINT_BACK_EXIT, SMALL, false, P - 20, L - 20, nullptr},
-    // Transfer, ready: text beside or under a QR code (drawXferBlock). Portrait hotspot: beside a code of about
-    // 200 px, so about 220 px; landscape: beside the code (Wi-Fi) or under it (hotspot), at least 370 px.
+    // Transfer, ready: beside or under a QR code (drawXferBlock); the hotspot password is in testPassword.
     {StrId::PHONE_SCAN, UI, false, P - 40, 370, nullptr},
     {StrId::COMPUTER_OPEN, UI, false, P - 40, 370, nullptr},
-    {StrId::OR_ADDRESS_FMT, UI, false, P - 40, 370, "192.168.100.100|abcd"},
-    {StrId::SENT_FMT, UI, true, 220, 370, nullptr},
-    {StrId::RECEIVED_FMT, UI, true, 220, 370, nullptr},
-    {StrId::JOIN_THIS_WIFI, UI, true, 220, 370, nullptr},
-    {StrId::NAME_FMT, UI, false, kClipped, 370, "MicroSlate-A1B2"},   // 226 px; English is cut too
-    {StrId::PASSWORD_FMT, UI, false, 220, 370, "abcdefgh"},
-    {StrId::OPEN_STEP, UI, true, 220, 370, nullptr},
-    {StrId::OR_ADDRESS_FMT, SMALL, false, 220, 370, "192.168.4.1|abcd"},
+    {StrId::OR_ADDRESS_FMT, UI, false, P - 40, 370, kIpCodeUi.c_str()},
+    {StrId::SENT_FMT, UI, true, kPageText, 370, nullptr},
+    {StrId::RECEIVED_FMT, UI, true, kPageText, 370, nullptr},
+    {StrId::JOIN_THIS_WIFI, UI, true, kJoinText, 370, nullptr},
+    {StrId::NAME_FMT, UI, false, kJoinText, 370, kHotspotName.c_str()},   // English is cut
+    {StrId::OPEN_STEP, UI, true, kPageText, 370, nullptr},
+    {StrId::OR_ADDRESS_FMT, SMALL, false, kPageText, 370, kIpCodeSmall.c_str()},
     // Firmware update, as the X4 shows it.
     {StrId::SET_FW_UPDATE, SMALL, true, P - 90, L - 90, nullptr},
     {StrId::NO_UPDATE, UI, true, P - 40, L - 40, nullptr},
@@ -754,6 +769,61 @@ static void testSmallHeight() {
   CHECK(small->ascender - bottom <= small->advanceY + 1);
 }
 
+// Classic settings tab names stay clear of the 1 px frame (rows 0, TAB_H) and the focus frame outside the strip.
+static void testTabStrip() {
+  constexpr int kTabH = 26, kFocusOut = 2, kFocusThick = kFocusOut + 1;
+  const EpdFontData* small = kSmall.getData();
+  const int baseline = (kTabH - small->advanceY) / 2 + small->ascender;
+  const int topFree = std::max(1, kFocusThick - kFocusOut);
+  const int bottomFree = std::min(kTabH - 1, kTabH + kFocusOut - kFocusThick);
+  for (StrId id : {StrId::TAB_EDITOR, StrId::TAB_WIFI, StrId::TAB_BLUETOOTH, StrId::TAB_KEYBOARD, StrId::TAB_DISPLAY}) {
+    for (auto style : {EpdFontFamily::REGULAR, EpdFontFamily::BOLD}) {
+      const unsigned char* p = reinterpret_cast<const unsigned char*>(trIn(Language::KOREAN, id));
+      while (*p) {
+        const EpdGlyph* g = kSmall.getGlyph(static_cast<uint32_t>(nextCodePoint(p)), style);
+        if (!g || !g->height) continue;
+        const int first = baseline - g->top, last = first + g->height - 1;
+        if (first < topFree || last > bottomFree)
+          printf("  tab %s: ink on rows %d-%d\n", kIds[static_cast<int>(id)], first, last);
+        CHECK(first >= topFree && last <= bottomFree);
+      }
+    }
+  }
+}
+
+// Share of hotspot passwords whose portrait line is cut (earlier characters add advance, the last adds its ink).
+static double passwordCutShare(const char* fmt) {
+  const std::string label = expand(fmt, "");
+  const char* a = transfer::kCodeAlphabet;
+  const double n = static_cast<double>(strlen(a));
+  std::vector<double> share(1, 1.0);   // share[x]: the first characters advance x px
+  for (int i = 0; i < transfer::kHotspotPassLen - 1; i++) {
+    std::vector<double> next(share.size() + 64, 0.0);
+    for (size_t x = 0; x < share.size(); x++)
+      for (const char* c = a; *c; c++) next[x + kUi.getGlyph(static_cast<uint32_t>(*c))->advanceX] += share[x] / n;
+    share.swap(next);
+  }
+  double cut = 0;
+  for (const char* c = a; *c; c++) {
+    const int last = textWidth(UI, false, label + *c);
+    for (size_t x = 0; x < share.size(); x++)
+      if (last + static_cast<int>(x) > kJoinText) cut += share[x] / n;
+  }
+  return cut;
+}
+
+static void testPassword() {
+  // The width model matches a measured line.
+  const std::string w = widest(UI, transfer::kCodeAlphabet, 1);
+  const int advance = kUi.getGlyph(static_cast<uint32_t>(w[0]))->advanceX;
+  CHECK(textWidth(UI, false, "x" + w) + (transfer::kHotspotPassLen - 1) * advance ==
+        textWidth(UI, false, "x" + std::string(transfer::kHotspotPassLen, w[0])));
+  CHECK(passwordCutShare("Password: %s") > 0.5);   // English is cut on most devices
+  const double ko = passwordCutShare(trIn(Language::KOREAN, StrId::PASSWORD_FMT));
+  if (ko >= 1e-5) printf("  hotspot password cut on %.6f of devices\n", ko);
+  CHECK(ko < 1e-5);
+}
+
 // ---- Browser pages: the Korean copy has the same element ids, request paths and script names as the English one. ----
 
 // Every word that follows `before` and ends at `end`, in page order.
@@ -801,6 +871,8 @@ int main() {
   testSharedLines();
   testLineCounts();
   testSmallHeight();
+  testTabStrip();
+  testPassword();
   testPages();
   printf("%d strings, %d checks, %d failed\n", kCount, g_checks, g_fail);
   return g_fail ? 1 : 0;

@@ -176,7 +176,7 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(TYPE_PAIRING_CODE,   "Type this code on your keyboard, then press Enter on it", "키보드로 이 코드를 치고 Enter를 누르세요") \
   X(SEARCHING_FMT,       "Searching%s",     "검색 중%s") \
   X(FOUND_FMT,           "Found: %d",       "찾음: %d") \
-  X(PAIRED_FMT,          "Paired: %s",      "등록됨: %s") \
+  X(PAIRED_FMT,          "Paired: %s",      "등록: %s") \
   X(DEVICES_FMT,         "Devices: %d",     "기기: %d") \
   X(KEYBOARDS_COUNT_FMT, "Keyboards: %d",   "키보드: %d") \
   X(DEVICES_OF_FMT,      "Devices: %d of %d", "기기: %d / %d") \
@@ -288,7 +288,7 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(SYNC_SAVE_STATE,     "Could not save sync state", "동기화 상태를 저장하지 못했습니다") \
   X(SYNC_TOO_LONG,       "Took too long, try again", "시간이 지났습니다. 다시 하세요") \
   X(SYNC_RELAY_DOWN,     "Can't reach the sign-in service. Press Type code.", "Enter: 코드 입력") \
-  X(SYNC_START_FAILED_FMT, "Could not start sign-in: %s", "로그인을 시작하지 못했습니다: %s") \
+  X(SYNC_START_FAILED_FMT, "Could not start sign-in: %s", "로그인 시작 실패: %s") \
   X(SYNC_CODE_EXPIRED,   "The code expired, try again", "코드가 만료됐습니다. 다시 하세요") \
   X(SYNC_DECLINED,       "Sign-in was declined", "로그인이 거부됐습니다") \
   X(SYNC_SIGN_IN_FAILED_FMT, "Sign-in failed: %s", "로그인 실패: %s") \
@@ -345,12 +345,12 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(OR_ADD_NETWORK,      "Or add your network in Wi-Fi settings.", "또는 Wi-Fi 설정에서 추가하세요.") \
   X(START_HOTSPOT,       "Start hotspot",   "핫스팟") \
   X(WIFI_SETTINGS,       "Wi-Fi settings",  "Wi-Fi 설정") \
-  X(OR_ADDRESS_FMT,      "or %s/%s",        "또는 %s/%s") \
+  X(OR_ADDRESS_FMT,      "or %s/%s",        "%s/%s") \
   X(PHONE_SCAN,          "Phone: scan the code", "휴대폰: 코드 스캔") \
   X(COMPUTER_OPEN,       "Computer: open",  "컴퓨터: 주소 열기") \
   X(USE_HOTSPOT,         "Use hotspot",     "핫스팟 사용") \
-  X(NAME_FMT,            "Name: %s",        "이름: %s") \
-  X(PASSWORD_FMT,        "Password: %s",    "비밀번호: %s") \
+  X(NAME_FMT,            "Name: %s",        "%s") \
+  X(PASSWORD_FMT,        "Password: %s",    "암호: %s") \
   X(JOIN_THIS_WIFI,      "1. Join this Wi-Fi", "1. 이 Wi-Fi에 연결") \
   X(OPEN_STEP,           "2. Open",         "2. 주소 열기") \
   X(ALL_NOTES,           "All notes",       "모든 노트") \

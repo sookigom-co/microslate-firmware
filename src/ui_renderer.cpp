@@ -1636,6 +1636,7 @@ void drawSleepPictures(GfxRenderer& renderer, HalGPIO& gpio) {
 // ---- Settings tabs --------------------------------------------------------------------------------------------
 
 static constexpr int TAB_H = CLASSIC ? 26 : 46;
+static constexpr int TAB_FOCUS_OUT = 2;   // focus frame reach outside the tab strip
 
 // The tab strip under the header: the open tab is filled; a heavier frame round the strip when the keys are on it.
 // A tap on a tab sends HID_KEY_TAB0 + n.
@@ -1656,7 +1657,10 @@ static void drawSettingsTabs(GfxRenderer& r, bool tc, int y, bool focused) {
     drawClippedText(r, font, x + (w - tw) / 2, y + (TAB_H - lh) / 2, name, w - 6, on ? !tc : tc, style);
     if (!CLASSIC) touchTargetsAddButton(static_cast<uint8_t>(HID_KEY_TAB0 + t), x, y, w, TAB_H);
   }
-  r.drawRect(x0, y, w * kSettingsTabCount, TAB_H, focused ? 3 : 1, tc);
+  // Focus frame outside the strip, clear of the tab names.
+  if (focused) r.drawRect(x0 - TAB_FOCUS_OUT, y - TAB_FOCUS_OUT, w * kSettingsTabCount + 2 * TAB_FOCUS_OUT,
+                          TAB_H + 2 * TAB_FOCUS_OUT, TAB_FOCUS_OUT + 1, tc);
+  else r.drawRect(x0, y, w * kSettingsTabCount, TAB_H, 1, tc);
 }
 
 void drawSettingsMenu(GfxRenderer& renderer, HalGPIO& gpio) {

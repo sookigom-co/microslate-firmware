@@ -26,7 +26,7 @@ run font -I lib/EpdFont -I lib/Utf8 test/font/test_font_fallback.cpp lib/EpdFont
 run utf8 -I lib/Utf8 -I src test/font/test_utf8.cpp lib/Utf8/Utf8.cpp src/editor_layout.cpp
 run hangul -I src test/hangul/test_hangul_ime.cpp src/hangul_ime.cpp
 run i18n -Wno-bidi-chars -I src -I lib/EpdFont -I lib/Utf8 test/i18n/test_i18n.cpp src/i18n.cpp lib/EpdFont/EpdFont.cpp \
-  lib/EpdFont/EpdFontFamily.cpp lib/Utf8/Utf8.cpp
+  lib/EpdFont/EpdFontFamily.cpp lib/Utf8/Utf8.cpp src/transfer/transfer_rules.cpp
 run hid -I lib/HidCore test/hid/test_hid_core.cpp lib/HidCore/HidCore.cpp
 run keymap -I lib/Keymap test/keymap/test_keymap.cpp lib/Keymap/Keymap.cpp
 run sleep -I src/sleep test/sleep/test_sleep.cpp src/sleep/sleep_rules.cpp src/i18n.cpp
