@@ -443,6 +443,28 @@ static const Slot kSlots[] = {
     {StrId::NO_UPDATE, UI, true, P - 40, L - 40, nullptr},
     {StrId::HAS_VERSION_FMT, UI, false, P - 40, L - 40, "3.0.0-ko"},
     {StrId::UPDATES_LATER, UI, false, P - 40, L - 40, nullptr},
+    // Sleep screen setting (drawSleepPictures): header, note (sw - 40), preview band (bold, sw - 24), rows.
+    {StrId::SLEEP_SCREEN, SMALL, true, P - 90, L - 90, nullptr},
+    {StrId::SLEEP_CHECKED_SHOWS, UI, false, P - 40, L - 40, nullptr},
+    {StrId::SLEEP_DELETE_KEYS_FMT, UI, true, P - 24, L - 24, "그림 999"},
+    {StrId::SLEEP_IN_USE_FMT, UI, true, P - 24, L - 24, "그림 999"},
+    {StrId::SLEEP_USE_KEYS_FMT, UI, true, P - 24, L - 24, "그림 999"},
+    {StrId::PICTURE_UNREADABLE, UI, false, P - 40, L - 40, nullptr},
+    {StrId::DELETE_THIS_PICTURE, UI, true, P - 40, L - 40, nullptr},
+    {StrId::SLEEP_STOCK, UI, true, P - 14 - 54, L - 14 - 54, nullptr},
+    {StrId::ADD_PICTURE_ROW, UI, true, P - 14 - 40, L - 14 - 40, nullptr},
+    // Stock sleep screen: centred, not clipped.
+    {StrId::ASLEEP, UI, false, P, L, nullptr},
+    {StrId::HOLD_POWER, SMALL, false, P, L, nullptr},
+    // Notices (drawCloudNotice): title (bold, sw - 40) and lines (sw - 40).
+    {StrId::NOTE_UNREADABLE, UI, true, P - 40, L - 40, nullptr},
+    {StrId::NOTE_TOO_LARGE, UI, true, P - 40, L - 40, nullptr},
+    {StrId::SD_CARD_REMOVED, UI, true, P - 40, L - 40, nullptr},
+    {StrId::NOTE_UNREADABLE_SUB, UI, false, P - 40, L - 40, nullptr},
+    {StrId::NOTE_SIZE_FMT, UI, false, P - 40, L - 40, nullptr},
+    {StrId::NOTE_JUST_OVER_FMT, UI, false, P - 40, L - 40, nullptr},
+    {StrId::NOTE_TOO_LARGE_SUB, UI, false, P - 40, L - 40, nullptr},
+    {StrId::INSERT_SD_CARD, UI, false, P - 40, L - 40, nullptr},
 };
 
 // A settings row: the label (regular) and its value (bold) share cw - 62, cw = sw - 14 with the scrollbar.
@@ -668,7 +690,23 @@ static const Buf kBufs[] = {
     {StrId::NO_UPDATE, 64, 0, 0},
     {StrId::HAS_VERSION_FMT, 96, 16, 0},
     {StrId::UPDATES_LATER, 96, 0, 0},
+    // Sleep: top[96] (a picture label, 12 bytes); sleep_rules.cpp: pictureLabel buf[32]
+    {StrId::SLEEP_DELETE_KEYS_FMT, 96, 12, 0},
+    {StrId::SLEEP_IN_USE_FMT, 96, 12, 0},
+    {StrId::SLEEP_USE_KEYS_FMT, 96, 12, 0},
+    {StrId::PICTURE_FMT, 32, 0, 11},
 };
+
+static void testSharedLines() {
+  const std::string random = trIn(Language::KOREAN, StrId::SLEEP_RANDOM_ROW);
+  const std::string needs = trIn(Language::KOREAN, StrId::NEEDS_TWO_PICTURES);
+  for (int sw : {P, L}) CHECK(textWidth(UI, true, random) + 16 + textWidth(SMALL, false, needs) <= sw - 14 - 24 - 30);
+  for (Language lang : {Language::ENGLISH, Language::KOREAN}) {
+    const size_t a = expandMax(trIn(lang, StrId::NOTE_SIZE_FMT), 0, 5).size();
+    const size_t b = expandMax(trIn(lang, StrId::NOTE_JUST_OVER_FMT), 0, 5).size();
+    CHECK((a > b ? a : b) + strlen(trIn(lang, StrId::NOTE_TOO_LARGE_SUB)) + 1 <= 200);
+  }
+}
 
 static void testBuffers() {
   for (const Buf& b : kBufs) {
@@ -719,6 +757,7 @@ int main() {
   testWidths();
   testRows();
   testBuffers();
+  testSharedLines();
   testLineCounts();
   testSmallHeight();
   printf("%d strings, %d checks, %d failed\n", kCount, g_checks, g_fail);

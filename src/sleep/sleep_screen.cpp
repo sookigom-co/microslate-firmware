@@ -118,9 +118,9 @@ bool isChosen(int i) { return choice() == Choice::Picture && i >= 0 && i < count
 
 std::string choiceLabel() {
   switch (g_choice) {
-    case Choice::Random: return "Random";
+    case Choice::Random: return tr(StrId::SLEEP_RANDOM);
     case Choice::Picture: return pictureLabel(g_picture);
-    default: return "Stock";
+    default: return tr(StrId::SLEEP_STOCK);
   }
 }
 
@@ -188,9 +188,9 @@ void drawStock(GfxRenderer& r) {
   r.drawText(FONT_LARGE, (sw - tw) / 2, ty, title, true, EpdFontFamily::BOLD);
   const int lineW = tw + 40;
   r.fillRect((sw - lineW) / 2, ty + r.getLineHeight(FONT_LARGE) + 10, lineW, 2, true);
-  const char* sub = "Asleep";
+  const char* sub = tr(StrId::ASLEEP);
   r.drawText(FONT_UI, (sw - r.getTextAdvanceX(FONT_UI, sub)) / 2, ty + r.getLineHeight(FONT_LARGE) + 24, sub, true);
-  const char* footer = "Hold Power to wake";
+  const char* footer = tr(StrId::HOLD_POWER);
   r.drawText(FONT_SMALL, (sw - r.getTextAdvanceX(FONT_SMALL, footer)) / 2, sh * 80 / 100, footer, true);
 }
 

@@ -99,7 +99,7 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(SAVE_AS_TXT_KEYS,    "Enter saves as .txt. Up/Down: .md", "Enter: .txt로 저장  위/아래: .md") \
   /* sleep screen */ \
   X(SLEEP_SCREEN,        "Sleep screen",    "절전 화면") \
-  X(SLEEP_DELETE_KEYS_FMT, "Delete %s?  Select: Delete  Back: Cancel", "%s 삭제할까요?  선택: 삭제  뒤로: 취소") \
+  X(SLEEP_DELETE_KEYS_FMT, "Delete %s?  Select: Delete  Back: Cancel", "%s 삭제?  선택: 삭제  뒤로: 취소") \
   X(SLEEP_IN_USE_FMT,    "%s, in use",      "%s, 사용 중") \
   X(SLEEP_USE_KEYS_FMT,  "%s  Select: Use", "%s  선택: 사용") \
   X(PICTURE_UNREADABLE,  "This picture could not be read.", "이 그림을 읽을 수 없습니다.") \
@@ -371,10 +371,10 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(UPDATES_LATER,       "Updates for this device come with a later release.", "이 기기용 업데이트는 나중에 나옵니다.") \
   /* notices */ \
   X(NOTE_UNREADABLE,     "This note could not be read", "이 노트를 읽을 수 없습니다") \
-  X(NOTE_UNREADABLE_SUB, "The SD card stopped before the end of the note.\nThe file has not been changed.\n\nPress any key to go back.", "노트를 끝까지 읽기 전에 SD 카드가 멈췄습니다.\n파일은 바뀌지 않았습니다.\n\n아무 키나 누르면 돌아갑니다.") \
+  X(NOTE_UNREADABLE_SUB, "The SD card stopped before the end of the note.\nThe file has not been changed.\n\nPress any key to go back.", "노트를 읽는 중에 SD 카드가 멈췄습니다.\n파일은 바뀌지 않았습니다.\n\n아무 키나 누르면 돌아갑니다.") \
   X(NOTE_TOO_LARGE,      "This note is too large to open", "이 노트는 너무 커서 열 수 없습니다") \
-  X(NOTE_SIZE_FMT,       "It is %u KB; this device holds up to %u KB.\n", "크기가 %u KB입니다. 이 기기는 %u KB까지 엽니다.\n") \
-  X(NOTE_JUST_OVER_FMT,  "It is just over %u KB, the most this device holds.\n", "이 기기가 여는 최대 크기 %u KB를 조금 넘습니다.\n") \
+  X(NOTE_SIZE_FMT,       "It is %u KB; this device holds up to %u KB.\n", "크기 %u KB, 최대 %u KB입니다.\n") \
+  X(NOTE_JUST_OVER_FMT,  "It is just over %u KB, the most this device holds.\n", "최대 크기 %u KB를 조금 넘습니다.\n") \
   X(NOTE_TOO_LARGE_SUB,  "Split it into smaller notes on a computer.\nThe file has not been changed.\n\nPress any key to go back.", "컴퓨터에서 작은 노트로 나누세요.\n파일은 바뀌지 않았습니다.\n\n아무 키나 누르면 돌아갑니다.") \
   X(INSERT_SD_CARD,      "Insert it, then press any button.", "카드를 넣고 아무 버튼이나 누르세요.")
 

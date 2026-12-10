@@ -1,4 +1,5 @@
 #include "sleep_rules.h"
+#include "../i18n.h"
 
 #include <cstdio>
 #include <cstring>
@@ -58,7 +59,11 @@ std::string nextPictureName(const std::vector<std::string>& existing) {
 
 std::string pictureLabel(const std::string& name) {
   const int v = pictureNumber(name);
-  if (v >= 0) return "Picture " + std::to_string(v);
+  if (v >= 0) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), tr(StrId::PICTURE_FMT), v);
+    return buf;
+  }
   const size_t dot = name.rfind('.');
   return dot == std::string::npos ? name : name.substr(0, dot);
 }

@@ -1548,15 +1548,15 @@ void drawSleepPictures(GfxRenderer& renderer, HalGPIO& gpio) {
     const bool chosen = sleepscr::isChosen(pic);
     char top[96];
     if (sleepPicDeletePending)
-      snprintf(top, sizeof(top), CLASSIC ? "Delete %s?  Select: Delete  Back: Cancel" : "Delete %s?", lbl.c_str());
+      snprintf(top, sizeof(top), CLASSIC ? tr(StrId::SLEEP_DELETE_KEYS_FMT) : "Delete %s?", lbl.c_str());
     else if (CLASSIC)
-      snprintf(top, sizeof(top), chosen ? "%s, in use" : "%s  Select: Use", lbl.c_str());
+      snprintf(top, sizeof(top), tr(chosen ? StrId::SLEEP_IN_USE_FMT : StrId::SLEEP_USE_KEYS_FMT), lbl.c_str());
     else
       snprintf(top, sizeof(top), "%s%s   (%d of %d)", lbl.c_str(), chosen ? ", in use" : "", pic + 1, n);
     drawClippedText(renderer, FONT_UI, 12, 7, top, sw - 24, true, EpdFontFamily::BOLD);
-    if (!ok) drawClippedText(renderer, FONT_UI, 20, sh / 2, "This picture could not be read.", sw - 40, true);
+    if (!ok) drawClippedText(renderer, FONT_UI, 20, sh / 2, tr(StrId::PICTURE_UNREADABLE), sw - 40, true);
     if (CLASSIC) {
-      const BarButton bar[4] = {{"Back", true}, {nullptr, false}, {nullptr, false}, {"Delete", true}};
+      const BarButton bar[4] = {{tr(StrId::BACK), true}, {nullptr, false}, {nullptr, false}, {tr(StrId::DELETE), true}};
       drawButtonBar(renderer, bar, true, barFocus);
     } else if (sleepPicDeletePending) {
       const BarButton bar[4] = {{"Cancel", true}, {"Delete", true}, {nullptr, false}, {nullptr, false}};
@@ -1570,15 +1570,16 @@ void drawSleepPictures(GfxRenderer& renderer, HalGPIO& gpio) {
   }
 
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
-  drawScreenHeader(renderer, gpio, "Sleep screen", tc);
+  drawScreenHeader(renderer, gpio, tr(StrId::SLEEP_SCREEN), tc);
   const int lhU = renderer.getLineHeight(FONT_UI);
-  drawClippedText(renderer, FONT_UI, 20, HDR_H + 4, "The checked one shows while the MicroSlate sleeps.", sw - 40, tc);
+  drawClippedText(renderer, FONT_UI, 20, HDR_H + 4, tr(StrId::SLEEP_CHECKED_SHOWS), sw - 40, tc);
 
   const ListGeom g = listGeom(renderer, true, LIST_ROW_PITCH, rows, 0, lhU + 10);
   const int lhB = renderer.getLineHeight(LIST_FONT_B);
 
   if (sleepPicDeletePending && pic >= 0) {
-    drawConfirmPrompt(renderer, tc, g, "Delete this picture?", sleepscr::label(pic).c_str(), nullptr, "Delete");
+    drawConfirmPrompt(renderer, tc, g, tr(StrId::DELETE_THIS_PICTURE), sleepscr::label(pic).c_str(), nullptr,
+                      tr(StrId::DELETE));
     return;
   }
 
@@ -1598,30 +1599,31 @@ void drawSleepPictures(GfxRenderer& renderer, HalGPIO& gpio) {
     std::string text;
     bool checked = false, grey = false;
     if (pos == 0) {
-      text = "Stock";
+      text = tr(StrId::SLEEP_STOCK);
       checked = c == sleepscr::Choice::Stock;
     } else if (pos == 1) {
-      text = "Random (from my pictures)";
+      text = tr(StrId::SLEEP_RANDOM_ROW);
       checked = c == sleepscr::Choice::Random;
       grey = n < 2;
     } else if (pos < 2 + n) {
       text = sleepscr::label(pos - 2);
       checked = sleepscr::isChosen(pos - 2);
     } else {
-      drawClippedText(renderer, LIST_FONT_B, 20, ty, "+  Add a picture", cw - 40, ink, EpdFontFamily::BOLD);
+      drawClippedText(renderer, LIST_FONT_B, 20, ty, tr(StrId::ADD_PICTURE_ROW), cw - 40, ink, EpdFontFamily::BOLD);
       continue;
     }
     if (checked) drawCheck(renderer, CLASSIC ? 10 : 22, ty + 2, lhB, ink);
     drawClippedText(renderer, LIST_FONT_B, textX, ty, text.c_str(), cw - textX - 24, ink,
                     checked ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
     if (grey) drawRightText(renderer, FONT_SMALL, cw - 24, y + (LIST_ROW_H - renderer.getLineHeight(FONT_SMALL)) / 2,
-                            "needs 2 pictures", ink);
+                            tr(StrId::NEEDS_TWO_PICTURES), ink);
   }
   drawScrollbar(renderer, tc, g, LIST_ROW_PITCH, start, rows);
 
   if (CLASSIC) {
     // The right button follows the row: Delete on a picture, Add elsewhere (Select on "+ Add a picture" adds too).
-    const BarButton bar[4] = {{"Back", true}, {nullptr, false}, {nullptr, false}, {pic >= 0 ? "Delete" : "Add", true}};
+    const BarButton bar[4] = {{tr(StrId::BACK), true}, {nullptr, false}, {nullptr, false},
+                              {tr(pic >= 0 ? StrId::DELETE : StrId::ADD), true}};
     drawButtonBar(renderer, bar, tc, barFocus);
   } else {
     const bool canUse = sleepPicCanUse();
@@ -2901,7 +2903,7 @@ void drawCloudNotice(GfxRenderer& renderer, HalGPIO& gpio, const char* text, con
   const int sh = renderer.getScreenHeight();
   const bool tc = !darkMode;
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
-  drawScreenHeader(renderer, gpio, "Notes", tc);
+  drawScreenHeader(renderer, gpio, tr(StrId::NOTES), tc);
   const int lh = renderer.getLineHeight(LIST_FONT_L);
   drawClippedText(renderer, LIST_FONT_L, 20, sh / 2 - lh, text, sw - 40, tc, EpdFontFamily::BOLD);
   // sub may hold several lines separated by '\n'.

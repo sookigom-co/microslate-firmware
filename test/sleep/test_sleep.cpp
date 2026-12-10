@@ -1,5 +1,6 @@
 // Host tests for the sleep screen rules. Run with: sh test/sleep/run-on-hinton.sh
 #include "sleep_rules.h"
+#include "../../src/i18n.h"
 
 #include <cstdio>
 #include <cstring>
@@ -94,6 +95,10 @@ static void testNames() {
   CHECK(pictureLabel("sleep-003.bmp") == "Picture 3");
   CHECK(pictureLabel("sleep-1000.bmp") == "Picture 1000");
   CHECK(pictureLabel("holiday.bmp") == "holiday");
+  setLanguage(Language::KOREAN);
+  CHECK(pictureLabel("sleep-003.bmp") == "그림 3");
+  CHECK(pictureLabel("holiday.bmp") == "holiday");
+  setLanguage(Language::ENGLISH);
   CHECK(pictureLabel("noext") == "noext");
 }
 
@@ -125,6 +130,7 @@ static void testSettle() {
 }
 
 int main() {
+  setLanguage(Language::ENGLISH);   // the labels below are checked in English
   testSettle();
   testValidPictures();
   testRefused();

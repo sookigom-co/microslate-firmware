@@ -27,6 +27,7 @@
 #include "input_handler.h"
 #include "text_editor.h"
 #include "file_manager.h"
+#include "i18n.h"
 #include "wall_clock.h"
 #include "ui_renderer.h"
 #include "spell/spell_service.h"
@@ -201,21 +202,18 @@ static void updateScreen() {
     case UIState::FILE_BROWSER:
       if (cloud::browseHoldActive()) drawCloudNotice(renderer, gpio, cloud::holdNotice());
       else if (loadReadFailed()) {
-        drawCloudNotice(renderer, gpio, "This note could not be read",
-                        "The SD card stopped before the end of the note.\nThe file has not been changed.\n\n"
-                        "Press any key to go back.");
+        drawCloudNotice(renderer, gpio, tr(StrId::NOTE_UNREADABLE), tr(StrId::NOTE_UNREADABLE_SUB));
       } else if (loadRefusedBytes()) {
         // A note over the editor limit was not opened (file_manager.cpp, loadFile).
         const unsigned limKb = (unsigned)(TEXT_BUFFER_SIZE / 1024);
         const unsigned kb = (unsigned)((loadRefusedBytes() + 1023) / 1024);
         char sub[200];
         if (kb > limKb)
-          snprintf(sub, sizeof(sub), "It is %u KB; this device holds up to %u KB.\n", kb, limKb);
+          snprintf(sub, sizeof(sub), tr(StrId::NOTE_SIZE_FMT), kb, limKb);
         else
-          snprintf(sub, sizeof(sub), "It is just over %u KB, the most this device holds.\n", limKb);
-        strncat(sub, "Split it into smaller notes on a computer.\nThe file has not been changed.\n\n"
-                     "Press any key to go back.", sizeof(sub) - strlen(sub) - 1);
-        drawCloudNotice(renderer, gpio, "This note is too large to open", sub);
+          snprintf(sub, sizeof(sub), tr(StrId::NOTE_JUST_OVER_FMT), limKb);
+        strncat(sub, tr(StrId::NOTE_TOO_LARGE_SUB), sizeof(sub) - strlen(sub) - 1);
+        drawCloudNotice(renderer, gpio, tr(StrId::NOTE_TOO_LARGE), sub);
       } else drawFileBrowser(renderer, gpio);
       break;
     case UIState::TEXT_EDITOR:       drawTextEditor(renderer, gpio); break;
@@ -230,7 +228,7 @@ static void updateScreen() {
     case UIState::READER:             drawReaderScreen(renderer, gpio); break;
     case UIState::SLEEP_PICTURES:     drawSleepPictures(renderer, gpio); break;
     case UIState::MY_WORDS:           drawMyWords(renderer, gpio); break;
-    case UIState::SD_MISSING:         drawCloudNotice(renderer, gpio, "SD card removed", "Insert it, then press any button."); break;
+    case UIState::SD_MISSING:         drawCloudNotice(renderer, gpio, tr(StrId::SD_CARD_REMOVED), tr(StrId::INSERT_SD_CARD)); break;
     default: break;
   }
   touchScrollDiscard();  // drop scroll requests the screen had no list to take
