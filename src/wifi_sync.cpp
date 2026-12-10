@@ -313,9 +313,11 @@ void syncHandleKey(uint8_t keyCode, uint8_t modifiers) {
           autoConnectAttempted = false;
           beginConnect(networks[selectedNet].ssid, savedPass);
         } else if (!networks[selectedNet].encrypted) {
-          // Open network — connect directly
+          // Open network — connect directly; the save prompt must not store an earlier entry
           usedSavedPassword = false;
           autoConnectAttempted = false;
+          passwordBuf[0] = '\0';
+          passwordLen = 0;
           beginConnect(networks[selectedNet].ssid, "");
         } else {
           // Need password

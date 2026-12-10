@@ -166,16 +166,18 @@ static void testLimits() {
 }
 
 static void testLargestFileFits() {
+  // Every SSID byte escapes to \u00XX, and the password CRC-32 has ten digits.
+  std::string password(64, '\x7f');
+  for (char c = 'a'; wifi_store::crc32(password.c_str(), password.size()) < 1000000000U; c++) password[63] = c;
   List list;
-  const std::string ssid(32, '\x01');
   for (int i = 0; i < wifi_store::MAX_NETWORKS; i++) {
-    std::string s = ssid;
-    s[0] = static_cast<char>('A' + i);
-    CHECK(wifi_store::upsert(list, s.c_str(), std::string(64, '\x7f').c_str()) == Upsert::Saved);
+    std::string ssid(32, '\x01');
+    ssid[31] = static_cast<char>(0x0e + i);
+    CHECK(wifi_store::upsert(list, ssid.c_str(), password.c_str()) == Upsert::Saved);
   }
   CHECK(wifi_store::setLastConnected(list, list.entries[7].ssid));
   const std::string text = serialize(list);
-  CHECK(!text.empty() && text.size() < wifi_store::MAX_FILE_BYTES);
+  CHECK(text.size() == 3080 && text.size() < wifi_store::MAX_FILE_BYTES);
   printf("largest wifi.json: %zu bytes (buffer %zu)\n", text.size(), wifi_store::MAX_FILE_BYTES);
   const List back = parse(text);
   CHECK(back.count == wifi_store::MAX_NETWORKS && strcmp(back.entries[7].ssid, list.entries[7].ssid) == 0);
