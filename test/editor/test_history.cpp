@@ -7,6 +7,7 @@
 // - with nothing dropped, undoing everything gives the starting text, and redoing everything the final text;
 // - a new change after some undos drops the redo steps.
 #include "edit_history.h"
+#include "hangul_ime.h"
 
 #include <cstdio>
 #include <cstring>
@@ -71,6 +72,29 @@ struct Ed {
     cur = ch.cursor;
     return true;
   }
+  // editorReplaceBeforeCursor without a selection.
+  void replaceBefore(bool removePrev, const std::string& s) {
+    int lo = cur;
+    if (removePrev && cur > 0) {
+      lo = cur - 1;
+      while (lo > 0 && cont((unsigned char)t[(size_t)lo])) lo--;
+    }
+    recordCompose(lo, t.data() + lo, cur - lo, s.data(), (int)s.size(), cur);
+    t.replace((size_t)lo, (size_t)(cur - lo), s);
+    cur = lo + (int)s.size();
+    snap();
+  }
+  void jamo(char key) {   // a letter key in Hangul mode (uppercase = Shift)
+    const bool shift = key >= 'A' && key <= 'Z';
+    const char lower = shift ? (char)(key + 32) : key;
+    const HangulEdit h = hangulInput(hangulJamoForKey((uint8_t)(0x04 + lower - 'a'), shift));
+    replaceBefore(h.hadPreedit, std::string(h.commit) + h.preedit);
+  }
+  void jamoBackspace() {
+    HangulEdit h;
+    if (hangulBackspace(&h)) replaceBefore(true, h.preedit);
+    else backspace();
+  }
   bool u() { return apply(undo); }
   bool r() { return apply(redo); }
 };
@@ -83,6 +107,90 @@ static void fresh(size_t cap) {
 
 static void typeAll(Ed& e, const char* s) {
   for (const char* p = s; *p; p++) e.type(std::string(1, *p));
+}
+
+// Letters compose, '<' is Backspace, anything else ends the syllable and is typed as it is.
+static void typeKo(Ed& e, const char* keys) {
+  for (const char* p = keys; *p; p++) {
+    if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z')) {
+      e.jamo(*p);
+    } else if (*p == '<') {
+      e.jamoBackspace();
+    } else {
+      hangulCommit();
+      e.type(std::string(1, *p));
+    }
+  }
+}
+
+// Composed words are one step each, the same as typed ones, and undo and redo give the text back byte for byte.
+static void testHangulWords() {
+  fresh(1 << 16);
+  hangulCommit();
+  Ed e;
+  typeKo(e, "gksrmf dlqfur");
+  CHECK(e.t == "한글 입력");
+  CHECK(stepCount() == 2);   // "한글 ", "입력"
+  CHECK(usedBytes() == 2 * 24 + 7 + 6);   // 20-byte header and 4-byte trailer per step
+  hangulCommit();
+  CHECK(e.u() && e.t == "한글 " && e.cur == 7);
+  CHECK(e.u() && e.t == "" && e.cur == 0);
+  CHECK(!e.u());
+  CHECK(e.r() && e.t == "한글 " && e.cur == 7);
+  CHECK(e.r() && e.t == "한글 입력" && e.cur == 13);
+  CHECK(!e.r());
+
+  // Hangul after English in one word, and English after a syllable.
+  fresh(1 << 16);
+  hangulCommit();
+  Ed f;
+  typeAll(f, "ab");
+  typeKo(f, "gks");
+  hangulCommit();
+  typeAll(f, "c d");
+  CHECK(f.t == "ab한c d" && stepCount() == 2);
+  CHECK(f.u() && f.t == "ab한c ");
+  CHECK(f.u() && f.t == "");
+}
+
+// A syllable undone jamo by jamo leaves no empty step behind.
+static void testHangulBackspace() {
+  fresh(1 << 16);
+  hangulCommit();
+  Ed e;
+  typeKo(e, "gks<<<");
+  CHECK(e.t == "" && stepCount() == 0 && usedBytes() == 0);
+  typeAll(e, "ab ");
+  typeKo(e, "gk<<");
+  CHECK(e.t == "ab " && stepCount() == 1);
+  CHECK(e.u() && e.t == "");
+  typeKo(e, "rk rk<");   // "가 " then "ㄱ" stays
+  CHECK(e.t == "가 ㄱ" && stepCount() == 2);
+  typeKo(e, "<");        // the lone ㄱ goes, then the step with it
+  CHECK(e.t == "가 " && stepCount() == 1);
+  typeKo(e, "<");        // nothing composing: an ordinary Backspace
+  CHECK(e.t == "가" && stepCount() == 2);
+}
+
+// Composing into a full history drops old steps and keeps whole words.
+static void testHangulFull() {
+  fresh(200);
+  hangulCommit();
+  Ed e;
+  for (int i = 0; i < 60; i++) typeKo(e, "gksrmf ");
+  CHECK(usedBytes() <= 200);
+  int n = 0;
+  hangulCommit();
+  while (e.u()) n++;
+  CHECK(n > 3 && n < 60);
+  CHECK(e.t.size() % 7 == 0);   // "한글 " is 7 bytes
+  for (size_t i = 0; i + 7 <= e.t.size(); i += 7) CHECK(e.t.compare(i, 7, "한글 ") == 0);
+  // A history too small for one composed word.
+  fresh(24);
+  hangulCommit();
+  Ed f;
+  typeKo(f, "gksrmf");
+  CHECK(f.t == "한글" && usedBytes() <= 24);
 }
 
 // Typing goes back a word (with its spaces) at a time.
@@ -171,7 +279,19 @@ static void fuzz(unsigned seed, size_t cap, int edits) {
   e.snap();
   for (int k = 0; k < edits; k++) {
     const int len = (int)e.t.size();
-    switch (r() % 7) {
+    const unsigned op = r() % 9;
+    if (op < 7) hangulCommit();   // any other key, a cursor move or an undo ends the syllable
+    switch (op) {
+      case 7: case 8: {   // a few keys in Hangul mode
+        static const char keys[] = "gksrmfdlqfurkhjnQTO<<";
+        const int n = 1 + (int)(r() % 5);
+        for (int i = 0; i < n; i++) {
+          const char k = keys[r() % (sizeof(keys) - 1)];
+          if (k == '<') e.jamoBackspace();
+          else e.jamo(k);
+        }
+        break;
+      }
       case 0: case 1: case 2: {   // typing one character
         const std::string p = piece(r);
         if (Ed::oneChar(p)) e.type(p);
@@ -199,6 +319,7 @@ static void fuzz(unsigned seed, size_t cap, int edits) {
     }
     // Now and then undo a few steps and redo some, then carry on editing from there.
     if (r() % 25 == 0) {
+      hangulCommit();
       const int n = 1 + (int)(r() % 4);
       for (int i = 0; i < n && e.u(); i++) {}
       const int m = (int)(r() % (unsigned)(n + 1));
@@ -209,6 +330,7 @@ static void fuzz(unsigned seed, size_t cap, int edits) {
   }
   // A run can end with redo steps still waiting (undone just before the end, then only cursor moves): the newest text
   // the history knows is at the end of them.
+  hangulCommit();
   while (e.r()) e.snap();
   const std::string final = e.t;
   // Undo all the way: each result is an earlier state, older each time (or the same one, for a step that replaced
@@ -233,6 +355,9 @@ static void fuzz(unsigned seed, size_t cap, int edits) {
 
 int main() {
   testWords();
+  testHangulWords();
+  testHangulBackspace();
+  testHangulFull();
   testDeletesAndPaste();
   testCursorMoveSplits();
   testFull();

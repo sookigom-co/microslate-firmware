@@ -27,6 +27,11 @@ void breakGroup();     // the next change starts a new step (the cursor moved, a
 void record(int at, const char* removed, int removedLen, const char* inserted, int insertedLen, Kind kind,
             int cursorBefore);
 
+// Like record, for a Hangul syllable being composed: text[at, at + removedLen) is the syllable typed last, replaced by
+// inserted. It joins the open typing step when those bytes end it, so a word stays one step however many jamo it took.
+void recordCompose(int at, const char* removed, int removedLen, const char* inserted, int insertedLen,
+                   int cursorBefore);
+
 bool canUndo();
 bool canRedo();
 

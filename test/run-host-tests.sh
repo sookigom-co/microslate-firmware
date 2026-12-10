@@ -18,7 +18,7 @@ run() {   # name, then the compiler arguments
 
 run bluetooth -I src test/bluetooth/test_bluetooth_device_list.cpp src/bluetooth_device_list.cpp src/small_json.cpp
 run editor_layout -O1 -I src test/editor/test_layout.cpp src/editor_layout.cpp
-run editor_history -O1 -I src test/editor/test_history.cpp src/edit_history.cpp
+run editor_history -O1 -I src test/editor/test_history.cpp src/edit_history.cpp src/hangul_ime.cpp
 run editor_note_format -O1 -I src test/editor/test_note_format.cpp src/note_format.cpp
 run font -I lib/EpdFont -I lib/Utf8 test/font/test_font_fallback.cpp lib/EpdFont/EpdFont.cpp lib/EpdFont/EpdFontFamily.cpp lib/Utf8/Utf8.cpp
 run utf8 -I lib/Utf8 -I src test/font/test_utf8.cpp lib/Utf8/Utf8.cpp src/editor_layout.cpp

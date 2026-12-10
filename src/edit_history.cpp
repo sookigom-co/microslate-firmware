@@ -159,6 +159,54 @@ void record(int at, const char* removed, int removedLen, const char* inserted, i
   g_groupOpen = kind != Kind::Other;
 }
 
+// The open typing step when its inserted text ends with removed[0, removedLen) at text offset at; else false.
+static bool composeJoins(int at, const char* removed, int removedLen, size_t* stepOff) {
+  if (!g_groupOpen || g_cur != g_used || g_cur == 0) return false;
+  const size_t last = stepBefore(g_cur);
+  const Header h = headerAt(last);
+  if (h.kind != (uint8_t)Kind::Typing || h.insertedLen < removedLen) return false;
+  if (at + removedLen != h.at + h.insertedLen) return false;
+  const uint8_t* tail = g_buf + last + kHeader + h.removedLen + h.insertedLen - removedLen;
+  if (memcmp(tail, removed, (size_t)removedLen) != 0) return false;
+  *stepOff = last;
+  return true;
+}
+
+void recordCompose(int at, const char* removed, int removedLen, const char* inserted, int insertedLen,
+                   int cursorBefore) {
+  if (!g_buf) return;
+  size_t last = 0;
+  if (removedLen <= 0 || !composeJoins(at, removed, removedLen, &last)) {
+    // A step of its own, still open so the next jamo joins it.
+    record(at, removed, removedLen, inserted, insertedLen, Kind::Typing, cursorBefore);
+    return;
+  }
+  Header h = headerAt(last);
+  const int newInserted = h.insertedLen - removedLen + insertedLen;
+  if (newInserted == 0 && h.removedLen == 0) {   // the step's only syllable was undone jamo by jamo
+    g_used = g_cur = last;
+    g_groupOpen = false;
+    return;
+  }
+  if (insertedLen > removedLen && g_used + (size_t)(insertedLen - removedLen) > g_cap) {
+    if (!makeRoom((size_t)(insertedLen - removedLen))) { clear(); return; }
+    if (g_cur == 0) {   // the open step itself was dropped
+      g_groupOpen = false;
+      record(at, removed, removedLen, inserted, insertedLen, Kind::Typing, cursorBefore);
+      return;
+    }
+    last = stepBefore(g_cur);
+    h = headerAt(last);
+  }
+  uint8_t* body = g_buf + last + kHeader;
+  memcpy(body + h.removedLen + h.insertedLen - removedLen, inserted, (size_t)insertedLen);
+  h.insertedLen = newInserted;
+  memcpy(g_buf + last, &h, kHeader);
+  const size_t size = stepSize(h);
+  writeTrailer(last, size);
+  g_used = g_cur = last + size;
+}
+
 bool canUndo() { return g_buf && g_cur > 0; }
 bool canRedo() { return g_buf && g_cur < g_used; }
 

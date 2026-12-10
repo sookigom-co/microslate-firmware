@@ -15,6 +15,11 @@ int editorGetCursorPosition();
 void editorInsertText(const char* text);
 void editorDeleteChar();     // Backspace
 void editorDeleteForward();  // Delete key
+// Replaces the character before the cursor (when removePrevChar) or the selection by text: the Hangul composer's edit.
+// False, with nothing changed and "Note full" shown, when it does not fit.
+bool editorReplaceBeforeCursor(bool removePrevChar, const char* text);
+// Bumped by every change to the text, from any path (typing, undo, paste, autocorrect, another note).
+uint32_t editorChangeCount();
 // Undo/redo (edit_history.h): typing goes back a word at a time; paste, cut and typing over a selection one step each.
 // False when there is nothing to undo or redo.
 bool editorUndo();

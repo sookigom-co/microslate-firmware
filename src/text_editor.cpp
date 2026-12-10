@@ -363,6 +363,39 @@ void editorInsertText(const char* text) {
   ensureCursorVisible(storedVisibleLines);
 }
 
+bool editorReplaceBeforeCursor(bool removePrevChar, const char* text) {
+  const size_t insertLen = text ? strlen(text) : 0;
+  int lo, hi;
+  const bool replacing = editorGetSelectionRange(&lo, &hi);
+  if (!replacing) {
+    hi = cursorPosition;
+    lo = removePrevChar ? utf8PrevPos(cursorPosition) : cursorPosition;
+  }
+  if (!edlayout::replacementFits(textLength, (size_t)(hi - lo), insertLen, TEXT_BUFFER_SIZE)) {
+    noteFullAtMs = millis() | 1;
+    DBG_PRINTF("[EDIT] note full: %u bytes do not fit (%u of %u used)\n", (unsigned)insertLen, (unsigned)textLength,
+               (unsigned)(TEXT_BUFFER_SIZE - 1));
+    return false;
+  }
+  selectionAnchor = -1;
+  if (hi == lo && insertLen == 0) return true;
+  if (replacing) recordChange(lo, hi - lo, text, (int)insertLen, edhist::Kind::Other);
+  else edhist::recordCompose(lo, textBuffer + lo, hi - lo, text, (int)insertLen, cursorPosition);
+
+  memmove(textBuffer + lo + insertLen, textBuffer + hi, textLength - hi);
+  if (insertLen) memcpy(textBuffer + lo, text, insertLen);
+  textLength = textLength - (hi - lo) + insertLen;
+  textBuffer[textLength] = '\0';
+  cursorPosition = lo + (int)insertLen;
+  textChanged(lo, hi - lo, (int)insertLen);
+
+  editorRecalculateLines();
+  ensureCursorVisible(storedVisibleLines);
+  return true;
+}
+
+uint32_t editorChangeCount() { return editGen; }
+
 void editorDeleteChar() {
   if (editorHasSelection()) {
     int lo, hi;

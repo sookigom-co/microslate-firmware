@@ -281,8 +281,24 @@ static void testRealWidths() {
 
 static long g_edits = 0;
 
+// The Hangul composer's edit: the character before at becomes one or two characters (a jamo or a syllable each).
+static void composeEdit(std::mt19937& r, const std::string& text, int* at, int* del, std::string* ins) {
+  static const char* chars[] = {"\xE3\x84\xB1", "\xEA\xB0\x80", "\xEA\xB0\x81", "\xED\x9E\xA3", "\xE3\x85\x8F"};
+  int a = *at;
+  while (a > 0 && a < (int)text.size() && ((unsigned char)text[(size_t)a] & 0xC0) == 0x80) a--;
+  int start = a;
+  if (start > 0) {
+    start--;
+    while (start > 0 && ((unsigned char)text[(size_t)start] & 0xC0) == 0x80) start--;
+  }
+  *at = start;
+  *del = a - start;
+  *ins = chars[r() % 5];
+  if (r() % 2) *ins += chars[r() % 5];
+}
+
 static void fuzz(unsigned seed, bool px, int width, int scratchCap, int ceiling, int rounds,
-                 int (*advance)(uint32_t) = nullptr) {
+                 int (*advance)(uint32_t) = nullptr, bool composing = false) {
   std::mt19937 r(seed);
   g_ceiling = ceiling;
   const WrapParams p = params(px, width, advance);
@@ -292,7 +308,7 @@ static void fuzz(unsigned seed, bool px, int width, int scratchCap, int ceiling,
   std::vector<int> scratch((size_t)scratchCap + 1);
   for (int k = 0; k < rounds; k++) {
     const int len = (int)text.size();
-    const int at = len ? (int)(r() % (unsigned)(len + 1)) : 0;
+    int at = len ? (int)(r() % (unsigned)(len + 1)) : 0;
     const int maxDel = len - at;
     int del = 0;
     std::string ins;
@@ -302,6 +318,7 @@ static void fuzz(unsigned seed, bool px, int width, int scratchCap, int ceiling,
       case 2: del = maxDel ? (int)(r() % (unsigned)(maxDel + 1)) : 0; ins = randomPiece(r, 60); break;   // replace
       default: ins = randomPiece(r, 300); break;   // paste
     }
+    if (composing && r() % 2) composeEdit(r, text, &at, &del, &ins);
     // Edits may land inside a UTF-8 character: the layout must still agree with a full rebuild.
     text.replace((size_t)at, (size_t)del, ins);
     if (text.size() > 6000) text.resize(3000);
@@ -326,6 +343,24 @@ static void fuzz(unsigned seed, bool px, int width, int scratchCap, int ceiling,
     CHECK(ok);
   }
   g_ceiling = 1 << 30;
+}
+
+// A syllable being composed at the end of a full line grows wider and moves to the next line, and back.
+static void testComposeAtLineEnd() {
+  const WrapParams p = params(true, 100, hangulAdvance);
+  std::string text = "\xEA\xB0\x80\xEA\xB0\x80\xEA\xB0\x80\xE3\x84\xB1";   // 가가가ㄱ: 84 + 12 px
+  Table t;
+  rebuild(t.t, text.data(), (int)text.size(), p);
+  CHECK(t.t.count == 1);
+  int scratch[16];
+  text.replace(9, 3, "\xEA\xB0\x81");   // ㄱ becomes 각 (29 px): 113 px
+  update(t.t, text.data(), (int)text.size(), 9, 3, 3, p, scratch, 16);
+  Table full;
+  rebuild(full.t, text.data(), (int)text.size(), p);
+  CHECK(t.v() == full.v() && t.t.count == 2 && t.t.pos[1] == 9);
+  text.replace(9, 3, "\xE3\x84\xB1");   // back to ㄱ
+  update(t.t, text.data(), (int)text.size(), 9, 3, 3, p, scratch, 16);
+  CHECK(t.t.count == 1);
 }
 
 // A long paragraph of ordinary prose: one keystroke in the middle touches only a few lines (the point of the change).
@@ -372,6 +407,7 @@ int main() {
   testCodepoints();
   testRealWidths();
   testByteCap();
+  testComposeAtLineEnd();
   unsigned seed = 1;
   for (int width : {1, 2, 5, 9, 40, 100}) {
     fuzz(seed++, false, width, 512, 1 << 30, 1500);
@@ -390,7 +426,12 @@ int main() {
     fuzz(seed++, true, width, 512, 1 << 30, 1000, hangulAdvance);
     fuzz(seed++, true, width, 3, 1 << 30, 600, zeroAdvance);
   }
+  fuzz(seed++, true, 120, 512, 1 << 30, 1000, hangulAdvance, true);
   g_maxLineBytes = 0;
+  for (int width : {30, 120, 454}) {   // the composer's edits before the cursor
+    fuzz(seed++, true, width, 512, 1 << 30, 1500, hangulAdvance, true);
+    fuzz(seed++, true, width, 3, 1 << 30, 600, hangulAdvance, true);
+  }
   g_checks++;   // the fuzz rounds, counted once
   printf("%ld random edits compared with a full layout\n", g_edits);
   printf("%d checks, %d failed\n", g_checks, g_fail);
