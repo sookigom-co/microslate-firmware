@@ -78,6 +78,13 @@ void HalDisplay::displayBufferAsync(HalDisplay::RefreshMode mode) {
 void HalDisplay::waitRefreshComplete() { einkDisplay.waitRefreshComplete(); }
 
 void HalDisplay::beginRefresh(HalDisplay::RefreshMode mode, bool turnOffScreen) {
+#if !defined(CONFIG_SPIRAM)
+  // No PSRAM: draw blocking, as the SDK does when its 48 KB async copy of the frame cannot be allocated.
+  if (!gpio.deviceIsX3()) {
+    einkDisplay.displayBuffer(convertRefreshMode(mode), turnOffScreen);
+    return;
+  }
+#endif
   einkDisplay.triggerDisplayAsync(convertRefreshMode(mode), turnOffScreen);
 }
 
