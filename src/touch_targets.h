@@ -1,6 +1,13 @@
 #pragma once
 
+#include <BoardConfig.h>
+
 #include <cstdint>
+
+// Items of the editor's long-press context menu.
+enum EditorMenuAction : uint8_t { MENU_CUT = 1, MENU_COPY, MENU_PASTE, MENU_SELECT_ALL };
+
+#if FREEINK_CAP_TOUCH
 
 // Tap targets published by the list screens. Each draw function registers the
 // rows it actually drew (in logical pixels) plus the currently selected index;
@@ -48,7 +55,6 @@ void touchScrollDiscard();                    // drop requests no list consumed
 // --- Editor context menu (long-press) ---
 // Open/closed state survives redraws (it is the user's, not the draw's); the item
 // rectangles are re-registered by every draw while it is open.
-enum EditorMenuAction : uint8_t { MENU_CUT = 1, MENU_COPY, MENU_PASTE, MENU_SELECT_ALL };
 void touchEditorMenuOpen(int anchorX, int anchorY);
 void touchEditorMenuClose();
 bool touchEditorMenuIsOpen();
@@ -75,3 +81,24 @@ int touchEditorViewLineHeight();
 // Maps a touch y to a drawn line. Above the first line returns false; below the
 // last drawn line it clamps to that last line (a tap in the margin below the text).
 bool touchEditorViewLineAt(int py, int* lineIndex);
+
+#else  // FREEINK_CAP_TOUCH
+
+// Without touch nothing reads the targets: the calls the screens make compile to nothing.
+inline void touchTargetsClear() {}
+inline void touchTargetsBegin(int, int) {}
+inline void touchTargetsAddRow(int, int, int, int, int) {}
+inline void touchTargetsAddButton(uint8_t, int, int, int, int) {}
+inline void touchSliderSet(int, int, int, int, int, int, int) {}
+inline int touchScrollTakeRows() { return 0; }
+inline bool touchScrollTakeTo(int*) { return false; }
+inline void touchScrollDiscard() {}
+inline void touchEditorMenuClose() {}
+inline bool touchEditorMenuIsOpen() { return false; }
+inline int touchEditorMenuAnchorX() { return 0; }
+inline int touchEditorMenuAnchorY() { return 0; }
+inline void touchEditorMenuAddItem(uint8_t, int, int, int, int) {}
+inline void touchEditorViewBegin(int, int, int) {}
+inline void touchEditorViewAddLine(int, int) {}
+
+#endif  // FREEINK_CAP_TOUCH

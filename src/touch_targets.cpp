@@ -1,5 +1,7 @@
 #include "touch_targets.h"
 
+#if FREEINK_CAP_TOUCH
+
 #include <Arduino.h>
 
 #include "config.h"
@@ -204,3 +206,5 @@ bool touchEditorViewLineAt(int py, int* lineIndex) {
   *lineIndex = editorLines[editorLineCount - 1].lineIndex;  // margin below the last line
   return true;
 }
+
+#endif  // FREEINK_CAP_TOUCH

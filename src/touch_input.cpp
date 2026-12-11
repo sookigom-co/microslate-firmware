@@ -1,5 +1,7 @@
 #include "touch_input.h"
 
+#if FREEINK_CAP_TOUCH
+
 #include <Arduino.h>
 #include <GfxRenderer.h>
 #include <HalGPIO.h>
@@ -668,3 +670,5 @@ void processTouch() {
   }
   sendKey(HID_KEY_ENTER);
 }
+
+#endif  // FREEINK_CAP_TOUCH

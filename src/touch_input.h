@@ -1,5 +1,7 @@
 #pragma once
 
+#include <BoardConfig.h>
+
 // Touch input for devices with a touch panel (reTerminal Sticky). Touch feeds the
 // same key-event queue the physical buttons use. Gestures follow CrossPoint so
 // both firmwares feel the same:
@@ -12,8 +14,12 @@
 // The text editor and text-entry screens are keyboard-only: there only the two
 // edge swipes (Back, Home) are honored, never taps or mid-screen swipes. Taps
 // are also ignored while a delete confirmation is pending.
-// A no-op on devices without touch.
+// Builds without touch (FREEINK_CAP_TOUCH=0) compile it to nothing.
+#if FREEINK_CAP_TOUCH
 void processTouch();
+#else
+inline void processTouch() {}
+#endif
 
 // main.cpp: what a short press of the power button does (save, close the screen, main menu). The home swipe uses it.
 void goToMainMenu();
