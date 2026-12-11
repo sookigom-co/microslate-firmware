@@ -45,6 +45,7 @@
 #include "screen_refresh.h"
 #include "ui_prefs.h"
 #include "diag/mem_diag.h"
+#include "diag/key_diag.h"
 #if (defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO) || (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC)
 #include <XteinkDetect.h>
 #endif
@@ -274,6 +275,7 @@ void setup() {
   // Every failed allocation, with what was left: out-of-memory reboots during sync (2026-10-30) gave no culprit.
   // esp_rom_printf allocates nothing and is safe wherever the allocation failed.
   heap_caps_register_failed_alloc_callback([](size_t size, uint32_t caps, const char* fn) {
+    keydiag::allocFailed();
     esp_rom_printf("[HEAP] %s: %u bytes (caps 0x%x) failed, internal %u free / %u largest\n", fn ? fn : "?",
                    (unsigned)size, (unsigned)caps, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
@@ -733,6 +735,9 @@ void renderSleepScreen() {
 }
 
 void loop() {
+#ifndef RELEASE_BUILD
+  const unsigned long loopStartMs = millis();
+#endif
   // Feed the hardware watchdog every iteration. If the loop ever wedges for >30s
   // this stops firing and the chip reboots cleanly instead of freezing.
   esp_task_wdt_reset();
@@ -742,6 +747,7 @@ void loop() {
 #ifndef RELEASE_BUILD
   keepUsbSerialUp();
   logHeap();
+  keydiag::tick();
 #endif
 
   // Control auto-reconnect based on UI state
@@ -960,6 +966,9 @@ void loop() {
   // Stay at fast polling for 2s after any activity for snappy consecutive presses.
   static constexpr unsigned long ACTIVE_WINDOW_MS = 2000;
   bool recentlyActive = (millis() - lastInputTime) < ACTIVE_WINDOW_MS;
+#ifndef RELEASE_BUILD
+  keydiag::loopTime(millis() - loopStartMs);
+#endif
   delay((hadActivity || screenDirty || recentlyActive) ? 10 : 50);
 }
 

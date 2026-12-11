@@ -1,5 +1,6 @@
 #include "ble_keyboard.h"
 #include "ble_dump.h"
+#include "diag/key_diag.h"
 #include "bluetooth_device_list.h"
 #include "i18n.h"
 #include "input_handler.h"
@@ -260,13 +261,15 @@ static void processKeyboardReport(int slot, uint16_t handle, const uint8_t* pDat
   }
   if (n == 0) return;
 
-#ifndef RELEASE_BUILD
+#if defined(MS_KEY_TRACE) && !defined(RELEASE_BUILD)
   Serial.print("KB: ");
   for (size_t i = 0; i < length && i < 16; i++) Serial.printf("%02X ", pData[i]);
   Serial.println();
 #endif
   for (int i = 0; i < n; i++) {
-    DBG_PRINTF("  KEY %s: 0x%02X mod=0x%02X\n", ev[i].pressed ? "PRESS" : "RELEASE", ev[i].usage, ev[i].mods);
+#if defined(MS_KEY_TRACE) && !defined(RELEASE_BUILD)
+    Serial.printf("  KEY %s: 0x%02X mod=0x%02X\n", ev[i].pressed ? "PRESS" : "RELEASE", ev[i].usage, ev[i].mods);
+#endif
     // Win/Cmd shortcuts are passed on; the input handler keeps them from typing text.
     enqueueKeyEvent(ev[i].usage, ev[i].mods, ev[i].pressed);
   }
@@ -481,6 +484,7 @@ static class ClientCallbacks : public NimBLEClientCallbacks {
       screenDirty = true;
     }
     DBG_PRINTLN("[BLE] Disconnected");
+    keydiag::disconnected(reason);
     BLEDUMP("LINK down reason=0x%X (%d)", (unsigned)reason, reason);
   }
 

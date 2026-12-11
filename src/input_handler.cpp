@@ -21,6 +21,7 @@
 #include <Keymap.h>
 #include <Utf8.h>
 #include "touch_targets.h"
+#include "diag/key_diag.h"
 
 #include <Arduino.h>
 #include <SDCardManager.h>
@@ -167,6 +168,9 @@ static KeyEvent inputQueue[INPUT_QUEUE_SIZE];
 static int queueHead = 0;
 static int queueTail = 0;
 static volatile bool queueFull = false;
+#ifndef RELEASE_BUILD
+static uint16_t queuedAtMs[INPUT_QUEUE_SIZE];   // low 16 bits of millis() at enqueue, for keydiag
+#endif
 
 // --- CapsLock state ---
 static bool capsLockOn = false;
@@ -222,8 +226,13 @@ void enqueueKeyEvent(uint8_t keyCode, uint8_t modifiers, bool pressed) {
     inputQueue[queueHead].keyCode = keyCode;
     inputQueue[queueHead].modifiers = modifiers;
     inputQueue[queueHead].pressed = pressed;
+#ifndef RELEASE_BUILD
+    queuedAtMs[queueHead] = (uint16_t)millis();
+#endif
     queueHead = (queueHead + 1) % INPUT_QUEUE_SIZE;
     if (queueHead == queueTail) queueFull = true;
+  } else {
+    keydiag::queueDropped();
   }
   interrupts();
 }
@@ -233,6 +242,9 @@ static KeyEvent dequeueKeyEvent() {
   noInterrupts();
   if (!isQueueEmpty()) {
     event = inputQueue[queueTail];
+#ifndef RELEASE_BUILD
+    keydiag::queueLatency((uint16_t)((uint16_t)millis() - queuedAtMs[queueTail]));
+#endif
     queueTail = (queueTail + 1) % INPUT_QUEUE_SIZE;
     queueFull = false;
   }
@@ -890,8 +902,10 @@ static uint8_t barKey(int idx, uint8_t third, uint8_t fourth) {
 static void dispatchEvent(const KeyEvent& event) {
   if (!event.pressed) return;
   if (event.keyCode == HID_KEY_RIGHT_MOD_TAP && currentState != UIState::TEXT_EDITOR) return;
-  DBG_PRINTF("[KEY] 0x%02x mods 0x%02x screen %d delete-ask %d select %d\n", event.keyCode, event.modifiers,
-             (int)currentState, (int)deleteConfirmPending, (int)deleteSelectMode);
+#if defined(MS_KEY_TRACE) && !defined(RELEASE_BUILD)
+  Serial.printf("[KEY] 0x%02x mods 0x%02x screen %d delete-ask %d select %d\n", event.keyCode, event.modifiers,
+                (int)currentState, (int)deleteConfirmPending, (int)deleteSelectMode);
+#endif
 
   // Win/Cmd + key is a system shortcut, never text (the MX Keys Mini's F-row sends Win+H
   // and Win+Shift+S). Win+Space switches the keyboard layout in the editor, as on a PC;
