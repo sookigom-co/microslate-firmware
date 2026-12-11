@@ -196,12 +196,14 @@ bool DeviceStorage::isOpenNote(const std::string& name) {
 // ---------------------------------------------------------------------------------------------------------------
 // TLS memory policy
 
+#if defined(CONFIG_SPIRAM_USE_MALLOC)
 static void* tlsCalloc(size_t n, size_t size) {
   void* p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!p) p = heap_caps_calloc(n, size, MALLOC_CAP_8BIT);
   return p;
 }
 static void tlsFree(void* p) { heap_caps_free(p); }
+#endif
 
 void DeviceTransport::psramBegin() {
 #if defined(CONFIG_SPIRAM_USE_MALLOC)

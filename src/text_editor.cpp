@@ -128,7 +128,10 @@ static bool growLines(edlayout::LineTable& t, int need) {
   while (cap < need) cap *= 2;
   if (cap > MAX_LINES) cap = MAX_LINES;
   const size_t bytes = (size_t)cap * sizeof(int);
-  void* p = heap_caps_realloc(t.pos, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  void* p = nullptr;
+#if defined(CONFIG_SPIRAM)
+  p = heap_caps_realloc(t.pos, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
   const bool inPsram = p != nullptr;
   if (!p) p = heap_caps_realloc(t.pos, bytes, MALLOC_CAP_8BIT);
   DBG_PRINTF("[EDIT] line table to %d lines (%u bytes) in %s\n", cap, (unsigned)bytes,
@@ -233,9 +236,10 @@ static void ensureCursorVisible(int visibleLines) {
 }
 
 static void* editorAlloc(size_t bytes) {
-  void* p = heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!p) p = heap_caps_calloc(1, bytes, MALLOC_CAP_8BIT);
-  return p;
+#if defined(CONFIG_SPIRAM)
+  if (void* p = heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) return p;
+#endif
+  return heap_caps_calloc(1, bytes, MALLOC_CAP_8BIT);
 }
 
 void editorInit() {
