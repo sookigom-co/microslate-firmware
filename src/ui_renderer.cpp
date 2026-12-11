@@ -664,6 +664,21 @@ void drawMainMenu(GfxRenderer& renderer, HalGPIO& gpio) {
   renderer.beginRefresh(HalDisplay::FAST_REFRESH);
 }
 
+// Where a key guide wider than maxW goes on to a second line: the last two-space gap whose head fits; 0 = one line.
+static int keyGuideBreak(GfxRenderer& r, const char* hint, int maxW) {
+  if (r.getTextWidth(FONT_SMALL, hint) <= maxW) return 0;
+  char head[96];
+  int brk = 0;
+  for (int i = 1; hint[i] && i < (int)sizeof(head); i++) {
+    if (hint[i] != ' ' || hint[i + 1] != ' ' || hint[i - 1] == ' ') continue;
+    memcpy(head, hint, i);
+    head[i] = '\0';
+    if (r.getTextWidth(FONT_SMALL, head) > maxW) break;
+    brk = i;
+  }
+  return brk;
+}
+
 void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
   renderer.clearScreen();
   const int sw = renderer.getScreenWidth();
@@ -691,12 +706,23 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
   // so its rows start at position 1; `first` is the position of the top row (rows and tap targets count from it).
   const int first = deleteSelectMode ? 1 : 0;
   const int rows = fc + 1 - first;
-  const ListGeom g = listGeom(renderer, true, LIST_ROW_PITCH, rows);
   const bool onFile = (selectedFileIndex >= 1 && selectedFileIndex <= fc);
+  // Button device: the key guide, on a second line above the bar when one line is too narrow (X4 portrait).
+  char hint[96] = "";
+  if (CLASSIC) {
+    if (deleteSelectMode)
+      snprintf(hint, sizeof(hint), tr(StrId::HINT_DELETE_MODE_FMT), marked);
+    else
+      snprintf(hint, sizeof(hint), "%s", tr(onFile ? StrId::HINT_NOTE_KEYS : StrId::HINT_NEW_NOTE_KEYS));
+  }
+  const int hintBreak = CLASSIC ? keyGuideBreak(renderer, hint, sw - 20) : 0;
+  const int lhS = renderer.getLineHeight(FONT_SMALL);
+  const bool confirming = deleteConfirmPending && marked > 0;
+  const ListGeom g = listGeom(renderer, true, LIST_ROW_PITCH, rows, hintBreak && !confirming ? lhS : 0);
 
   touchTargetsBegin(selectedFileIndex - first, LIST_ROW_PITCH);
 
-  if (deleteConfirmPending && marked > 0) {
+  if (confirming) {
     char question[40], subject[MAX_TITLE_LEN + 24];
     if (marked == 1) {
       snprintf(question, sizeof(question), "%s", tr(StrId::DELETE_THIS_NOTE));
@@ -749,7 +775,6 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
       int titleW = cw - 20 - textX;
       if (strcmp(noteExtOf(files[pos - 1].filename), ".md") == 0) {
         const int tagW = renderer.getTextWidth(FONT_SMALL, "md", EpdFontFamily::BOLD);
-        const int lhS = renderer.getLineHeight(FONT_SMALL);
         drawClippedText(renderer, FONT_SMALL, cw - 20 - tagW, y + (LIST_ROW_H - lhS) / 2, "md", tagW + 4, ink,
                         EpdFontFamily::BOLD);
         titleW -= tagW + 12;
@@ -768,15 +793,19 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
   if (CLASSIC) {
     // Button device: a key guide instead of buttons that only Down past the last note could reach. Without a
     // keyboard, Up+Down together is Back.
-    char hint[96];
-    if (deleteSelectMode)
-      snprintf(hint, sizeof(hint), tr(StrId::HINT_DELETE_MODE_FMT), marked);
-    else
-      snprintf(hint, sizeof(hint), "%s", tr(onFile ? StrId::HINT_NOTE_KEYS : StrId::HINT_NEW_NOTE_KEYS));
     const int top = barTopY(renderer);
-    clippedLine(renderer, 5, top - 3, sw - 5, top - 3, tc);
-    const int lhS = renderer.getLineHeight(FONT_SMALL);
-    drawClippedText(renderer, FONT_SMALL, 10, top + (BAR_H - lhS) / 2, hint, sw - 20, tc);
+    const int textY = top + (BAR_H - lhS) / 2;
+    if (hintBreak) {
+      clippedLine(renderer, 5, top - 3 - lhS, sw - 5, top - 3 - lhS, tc);
+      hint[hintBreak] = '\0';
+      drawClippedText(renderer, FONT_SMALL, 10, textY - lhS, hint, sw - 20, tc);
+      const char* rest = hint + hintBreak + 1;
+      while (*rest == ' ') rest++;
+      drawClippedText(renderer, FONT_SMALL, 10, textY, rest, sw - 20, tc);
+    } else {
+      clippedLine(renderer, 5, top - 3, sw - 5, top - 3, tc);
+      drawClippedText(renderer, FONT_SMALL, 10, textY, hint, sw - 20, tc);
+    }
   } else if (deleteSelectMode) {
     // Delete mode: Cancel, All (None once every note is ticked), and Delete with the count (dimmed at none).
     char del[24];
@@ -1325,7 +1354,7 @@ static void drawSdWarning(GfxRenderer& r, HalGPIO& gpio) {
     y = drawTextLines(r, FONT_UI, 20, y, lh, tr(editorSdWarn == 2 ? StrId::SD_POWER_AGAIN : StrId::SD_BACK_AGAIN), sw - 40,
                       tc, EpdFontFamily::BOLD);
   }
-  y += lh;
+  y += y + 2 * lh - 6 <= r.getScreenHeight() ? lh : lh / 2;   // half the gap when a full one runs off (landscape)
   drawClippedText(r, FONT_UI, 20, y, CLASSIC ? tr(StrId::SD_ANY_BUTTON) : "Press any key to go back to writing.",
                   sw - 40, tc);
 }
@@ -2181,10 +2210,15 @@ static char s_qrText[260] = "";
 static uint8_t s_qr[qrcodegen_BUFFER_LEN_FOR_VERSION(12)];
 static bool s_qrOk = false;
 
+static int drawWrappedText(GfxRenderer& r, int font, int x, int y, const char* text, int maxW, int maxLines, bool ink,
+                           bool draw, EpdFontFamily::Style style);
+
 static void drawCodeEntry(GfxRenderer& renderer, const cloud::ScreenModel& m, int y, int sw, bool tc) {
-  const int lhB = renderer.getLineHeight(FONT_BODY);
+  const int stepFont = CLASSIC ? LIST_FONT_B : FONT_BODY;
+  const int lhB = renderer.getLineHeight(stepFont);
   const int lhU = renderer.getLineHeight(FONT_UI);
   const int areaH = barTopY(renderer) - 8 - y;
+  const bool below = CLASSIC && sw < renderer.getScreenHeight();   // X4 portrait: the text goes under the code
 
   if (strcmp(s_qrText, m.qrText) != 0) {
     uint8_t tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(12)];
@@ -2199,20 +2233,27 @@ static void drawCodeEntry(GfxRenderer& renderer, const cloud::ScreenModel& m, in
     if (scale > 5) scale = 5;
     if (scale < 1) scale = 1;
     const int total = (n + 2 * quiet) * scale;
-    clippedFillRect(renderer, 20, y, total, total, false);
+    const int qx = below ? (sw - total) / 2 : 20;
+    clippedFillRect(renderer, qx, y, total, total, false);
     for (int yy = 0; yy < n; yy++)
       for (int xx = 0; xx < n; xx++)
-        if (qrcodegen_getModule(s_qr, xx, yy)) clippedFillRect(renderer, 20 + (xx + quiet) * scale, y + (yy + quiet) * scale, scale, scale, true);
+        if (qrcodegen_getModule(s_qr, xx, yy)) clippedFillRect(renderer, qx + (xx + quiet) * scale, y + (yy + quiet) * scale, scale, scale, true);
     qrPx = total;
   }
 
-  const int tx = qrPx ? 20 + qrPx + 24 : 20;
+  const int tx = qrPx && !below ? 20 + qrPx + 24 : 20;
   const int tw = sw - tx - 20;
-  int ty = y;
+  int ty = below && qrPx ? y + qrPx + 16 : y;
   for (int i = 0; i < m.lineCount; i++) {
     const bool last = i == m.lineCount - 1;   // the countdown; a message about the typed code takes its place
-    drawClippedText(renderer, last ? FONT_UI : FONT_BODY, tx, ty, last && m.codeNote[0] ? m.codeNote : m.lines[i], tw, tc);
-    ty += (last ? lhU : lhB) + 4;
+    const int font = last ? FONT_UI : stepFont;
+    const char* text = last && m.codeNote[0] ? m.codeNote : m.lines[i];
+    int rows = 1;
+    if (CLASSIC && renderer.getTextWidth(font, text) > tw)
+      rows = drawWrappedText(renderer, font, tx, ty, text, tw, 2, tc, true, EpdFontFamily::REGULAR);
+    else
+      drawClippedText(renderer, font, tx, ty, text, tw, tc);
+    ty += rows * (last ? lhU : lhB) + 4;
   }
 
   if (!m.codeBox) return;
@@ -2550,10 +2591,10 @@ void drawTransferScreen(GfxRenderer& renderer, HalGPIO& gpio) {
             {ipText, FONT_SMALL, false},
             {sent, FONT_UI, true},
         };
-        if (portrait) {   // one above the other, each code beside its text
+        if (portrait) {   // one above the other, each code beside its text (above it on the narrow X4)
           const int h = (areaH - 12) / 2;
-          drawXferBlock(renderer, s_xferQr[1], wifiQr, 20, y0, sw - 40, h, join, 3, true, tc);
-          drawXferBlock(renderer, s_xferQr[0], url, 20, y0 + h + 12, sw - 40, h, page, 4, true, tc);
+          drawXferBlock(renderer, s_xferQr[1], wifiQr, 20, y0, sw - 40, h, join, 3, !CLASSIC, tc);
+          drawXferBlock(renderer, s_xferQr[0], url, 20, y0 + h + 12, sw - 40, h, page, 4, !CLASSIC, tc);
         } else {          // side by side, each code above its text
           const int w = (sw - 60) / 2;
           drawXferBlock(renderer, s_xferQr[1], wifiQr, 20, y0, w, areaH, join, 3, false, tc);

@@ -157,8 +157,7 @@ enum Font { UI, SMALL, BODY };
 static const EpdFontFamily& family(Font f) { return f == UI ? kUi : f == SMALL ? kSmall : kBody; }
 
 // A box on the X4 (classic layout): screen width 480 in portrait, 800 in landscape. The widths copy the expressions
-// in ui_renderer.cpp. kClipped: the box is narrower than any wording (English is cut there too); see the SOO-816 report.
-static constexpr int kClipped = -1;
+// in ui_renderer.cpp.
 struct Slot {
   StrId id;
   Font font;
@@ -204,8 +203,8 @@ static std::string widest(Font f, const char* chars, int n) {
 static const std::string kIpCodeUi = "192.168.100.100|" + widest(UI, transfer::kCodeAlphabet, transfer::kCodeLen);
 static const std::string kIpCodeSmall = "192.168.4.1|" + widest(SMALL, transfer::kCodeAlphabet, transfer::kCodeLen);
 static const std::string kHotspotName = "MicroSlate-" + widest(UI, "0123456789ABCDEF", 4);
-// Portrait hotspot text beside the QR code: page code 29 modules x 7 px, Wi-Fi code 33 x 6 px (drawXferBlock).
-static constexpr int kPageText = P - 40 - 29 * 7 - 16, kJoinText = P - 40 - 33 * 6 - 16;
+// Portrait hotspot text under each QR code (drawXferBlock, side = !CLASSIC).
+static constexpr int kPageText = P - 40, kJoinText = P - 40;
 static const Slot kSlots[] = {
     // Header title: drawScreenHeader, FONT_SMALL bold, sw - 90.
     {StrId::NOTES, SMALL, true, P - 90, L - 90, nullptr},
@@ -234,7 +233,6 @@ static const Slot kSlots[] = {
     {StrId::NO_SD_CARD_NOTES, UI, false, P - 40, L - 40, nullptr},
     {StrId::NO_NOTES_YET, UI, false, P - 40, L - 40, nullptr},
     {StrId::HINT_DELETE_MODE_FMT, SMALL, false, P - 20, L - 20, nullptr},
-    {StrId::HINT_NOTE_KEYS, SMALL, false, kClipped, L - 20, nullptr},
     {StrId::HINT_NEW_NOTE_KEYS, SMALL, false, P - 20, L - 20, nullptr},
     // Editor: find bar (sw - 100), editor menu (box min(sw - 24, 560): title w - 32, labels w / 2 - 20, hint w - 32).
     {StrId::FIND_FMT, UI, false, P - 100, L - 100, ""},
@@ -411,19 +409,6 @@ static const Slot kSlots[] = {
     {StrId::ERR_BUSY_FMT, UI, false, P - 40, L - 40, "OneDrive 2"},
     {StrId::NO_SAVED_WIFI, UI, false, P - 40, L - 40, nullptr},
     {StrId::DATE_NOT_SET, UI, false, P - 40, L - 40, nullptr},
-    // Code sign-in (drawCodeEntry): beside the QR code. Waiting for approval: FONT_BODY lines in 191 / 511 px, the
-    // last line and its note in FONT_UI. Typing the code: 131 / 451 px (the full address makes a bigger code).
-    {StrId::QR_STEP_1, BODY, false, 191, 511, nullptr},
-    {StrId::QR_STEP_2, BODY, false, 191, 511, nullptr},
-    {StrId::QR_STEP_3_WAIT, BODY, false, 191, 511, nullptr},
-    {StrId::CODE_APPROVED, UI, false, 191, 511, nullptr},
-    {StrId::SYNC_RELAY_DOWN, UI, false, 191, 511, nullptr},
-    {StrId::QR_STEP_3_CODE_FMT, BODY, false, kClipped, 451, "Dropbox"},
-    {StrId::CODE_TYPED_FMT, UI, false, kClipped, 451, nullptr},
-    {StrId::CODE_CHECKING, UI, false, 131, 451, nullptr},
-    {StrId::SYNC_CODE_WRONG, UI, false, 131, 451, nullptr},
-    {StrId::SYNC_CODE_UNREACHABLE_FMT, UI, false, kClipped, 451, "Dropbox"},
-    {StrId::SYNC_CODE_REFUSED_FMT, UI, false, kClipped, 451, "Dropbox"},
     // Notes list header corner (FONT_SMALL, right edge sw - 64, the title on the left) and the note-open notice.
     {StrId::CLOUD_SYNCED_FMT, SMALL, false, P - 64 - 120, L - 64 - 120, "OneDrive 2"},
     {StrId::CLOUD_NOT_SYNCED_FMT, SMALL, false, P - 64 - 120, L - 64 - 120, "OneDrive 2"},
@@ -454,7 +439,7 @@ static const Slot kSlots[] = {
     {StrId::SENT_FMT, UI, true, kPageText, 370, nullptr},
     {StrId::RECEIVED_FMT, UI, true, kPageText, 370, nullptr},
     {StrId::JOIN_THIS_WIFI, UI, true, kJoinText, 370, nullptr},
-    {StrId::NAME_FMT, UI, false, kJoinText, 370, kHotspotName.c_str()},   // English is cut
+    {StrId::NAME_FMT, UI, false, kJoinText, 370, kHotspotName.c_str()},
     {StrId::OPEN_STEP, UI, true, kPageText, 370, nullptr},
     {StrId::OR_ADDRESS_FMT, SMALL, false, kPageText, 370, kIpCodeSmall.c_str()},
     // Firmware update, as the X4 shows it.
@@ -540,7 +525,6 @@ static void testVersionFits() {
 }
 
 static void testWidths() {
-  int clipped = 0;
   for (const Slot& s : kSlots) {
     const std::string text = expand(trIn(Language::KOREAN, s.id), s.arg);
     for (size_t at = 0; at <= text.size();) {   // each line of a hand-wrapped string
@@ -548,7 +532,6 @@ static void testWidths() {
       if (nl == std::string::npos) nl = text.size();
       const int w = textWidth(s.font, s.bold, text.substr(at, nl - at));
       for (int box : {s.portrait, s.landscape}) {
-        if (box == kClipped) { clipped++; continue; }
         if (w > box) printf("  too wide: %s is %d px in a %d px box\n", kIds[static_cast<int>(s.id)], w, box);
         CHECK(w <= box);
       }
@@ -557,7 +540,134 @@ static void testWidths() {
   }
   CHECK(expand("%s 외 %d개 %02u", "a") == "a 외 99개 59");
   CHECK(expand("%s, %s", "a|b") == "a, b");
-  printf("%d boxes, %d known to clip\n", (int)(sizeof(kSlots) / sizeof(kSlots[0])), clipped);
+  printf("%d boxes\n", (int)(sizeof(kSlots) / sizeof(kSlots[0])));
+}
+
+static int lineHeight(Font f) { return family(f).getData()->advanceY; }
+
+// The notes list key guide (drawFileBrowser, keyGuideBreak): one line in sw - 20, or two split at a two-space gap.
+static std::vector<std::string> keyGuideLines(const std::string& hint, int maxW) {
+  if (textWidth(SMALL, false, hint) <= maxW) return {hint};
+  size_t brk = 0;
+  for (size_t i = 1; i < hint.size(); i++) {
+    if (hint[i] != ' ' || i + 1 >= hint.size() || hint[i + 1] != ' ' || hint[i - 1] == ' ') continue;
+    if (textWidth(SMALL, false, hint.substr(0, i)) > maxW) break;
+    brk = i;
+  }
+  if (!brk) return {hint};
+  return {hint.substr(0, brk), hint.substr(hint.find_first_not_of(' ', brk))};
+}
+
+static void testKeyGuide() {
+  for (Language lang : {Language::ENGLISH, Language::KOREAN}) {
+    for (StrId id : {StrId::HINT_NOTE_KEYS, StrId::HINT_NEW_NOTE_KEYS, StrId::HINT_DELETE_MODE_FMT}) {
+      const std::string hint = expand(trIn(lang, id), nullptr);
+      for (int sw : {P, L}) {
+        const auto lines = keyGuideLines(hint, sw - 20);
+        CHECK(lines.size() <= 2);
+        for (const std::string& l : lines) {
+          if (textWidth(SMALL, false, l) > sw - 20) printf("  key guide cut: %s in %d\n", l.c_str(), sw - 20);
+          CHECK(textWidth(SMALL, false, l) <= sw - 20);
+        }
+        if (lines.size() == 2) CHECK(lines[0] + "  " == hint.substr(0, lines[0].size() + 2));
+      }
+    }
+    // Every key stays: portrait takes two lines, landscape one.
+    const std::string keys = trIn(lang, StrId::HINT_NOTE_KEYS);
+    CHECK(keyGuideLines(keys, P - 20).size() == 2);
+    CHECK(keyGuideLines(keys, L - 20).size() == 1);
+  }
+}
+
+// Hotspot address under the page code (bold FONT_UI): portrait sw - 40, landscape a half (sw - 60) / 2.
+static void testHotspotAddress() {
+  std::string code(transfer::kCodeLen, transfer::kCodeAlphabet[0]);
+  for (const char* c = transfer::kCodeAlphabet; *c; c++)
+    if (textWidth(UI, true, std::string(1, *c)) > textWidth(UI, true, std::string(1, code[0]))) code.assign(code.size(), *c);
+  const int w = textWidth(UI, true, "microslate.local/" + code);
+  printf("hotspot address %d px in %d / %d\n", w, P - 40, (L - 60) / 2);
+  CHECK(w <= P - 40);
+  CHECK(w <= (L - 60) / 2);
+}
+
+// drawWrappedText: words joined by one space, a new line when the next word does not fit.
+static std::vector<std::string> wrapWords(Font f, const std::string& text, int maxW) {
+  std::vector<std::string> lines;
+  std::string line, word;
+  for (size_t i = 0; i <= text.size(); i++) {
+    if (i < text.size() && text[i] != ' ') { word += text[i]; continue; }
+    if (word.empty()) continue;
+    const std::string joined = line.empty() ? word : line + " " + word;
+    if (!line.empty() && textWidth(f, false, joined) > maxW) { lines.push_back(line); line = word; }
+    else line = joined;
+    word.clear();
+  }
+  if (!line.empty()) lines.push_back(line);
+  return lines;
+}
+
+// Rows a code sign-in line takes (drawCodeEntry): one when it fits, else up to two wrapped rows that each fit.
+static int codeEntryRows(Font f, const std::string& text, int maxW) {
+  if (textWidth(f, false, text) <= maxW) return 1;
+  const auto rows = wrapWords(f, text, maxW);
+  for (const std::string& r : rows) {
+    if (textWidth(f, false, r) > maxW) printf("  sign-in row cut: %s in %d\n", r.c_str(), maxW);
+    CHECK(textWidth(f, false, r) <= maxW);
+  }
+  if (rows.size() > 2) printf("  sign-in line takes %zu rows: %s\n", rows.size(), text.c_str());
+  CHECK(rows.size() <= 2);
+  return static_cast<int>(rows.size());
+}
+
+// Code sign-in on the X4 (drawCodeEntry): every line fits, and the text ends above the bar in both orientations.
+static void testCodeEntry() {
+  // QR codes at 5 px with 2 quiet modules: the Dropbox address (197 bytes) has 53 modules, the relay address 41.
+  constexpr int kHdrH = 36, kBarH = 34, kBarMargin = 4, kQrCode = (53 + 4) * 5, kQrRelay = (41 + 4) * 5;
+  const int y = kHdrH + 16 + lineHeight(UI) + 14, lh = lineHeight(UI);
+  const StrId notes[] = {StrId::CODE_CHECKING, StrId::SYNC_CODE_WRONG, StrId::SYNC_CODE_UNREACHABLE_FMT,
+                         StrId::SYNC_CODE_REFUSED_FMT, StrId::CODE_TYPED_FMT, StrId::CODE_APPROVED,
+                         StrId::SYNC_RELAY_DOWN, StrId::TIME_LEFT_FMT};
+  for (Language lang : {Language::ENGLISH, Language::KOREAN}) {
+    for (const char* cloud : {"OneDrive", "Dropbox", "OneDrive 2"}) {
+      for (bool relay : {false, true}) {
+        for (int sw : {P, L}) {
+          const int sh = sw == P ? L : P, qr = relay ? kQrRelay : kQrCode;
+          const bool below = sw < sh;
+          const int tw = below ? sw - 40 : sw - 20 - qr - 24 - 20;
+          int h = 0;
+          for (StrId id : {StrId::QR_STEP_1, StrId::QR_STEP_2, relay ? StrId::QR_STEP_3_WAIT : StrId::QR_STEP_3_CODE_FMT})
+            h += codeEntryRows(UI, expand(trIn(lang, id), cloud), tw) * lh + 4;
+          int last = 0;
+          for (StrId id : notes) last = std::max(last, codeEntryRows(UI, expand(trIn(lang, id), cloud), tw));
+          h += last * lh + 4;
+          if (!relay) h += 2 + 2 * (lh + 4) + 10;   // the typed code box
+          const int bottom = y + (below ? qr + 16 : 0) + h;
+          if (bottom > sh - kBarH - kBarMargin - 8) printf("  sign-in text ends at %d in %dx%d\n", bottom, sw, sh);
+          CHECK(bottom <= sh - kBarH - kBarMargin - 8);
+        }
+      }
+    }
+  }
+}
+
+// SD card warning (drawSdWarning): the last line ends on the screen in both orientations.
+static void testSdWarning() {
+  constexpr int kHdrH = 36;
+  const int lh = lineHeight(UI) + 6;
+  auto lines = [](const char* s) { return 1 + static_cast<int>(std::count(s, s + strlen(s), '\n')); };
+  for (Language lang : {Language::ENGLISH, Language::KOREAN}) {
+    for (StrId body : {StrId::SD_GONE_BODY, StrId::SD_FAILED_BODY}) {
+      for (int warn = 1; warn <= 3; warn++) {
+        for (int sh : {L, P}) {
+          int y = kHdrH + 30 + lineHeight(UI) + 18 + lines(trIn(lang, body)) * lh;
+          if (warn > 1) y += lh / 2 + lines(trIn(lang, warn == 2 ? StrId::SD_POWER_AGAIN : StrId::SD_BACK_AGAIN)) * lh;
+          y += y + 2 * lh - 6 <= sh ? lh : lh / 2;
+          if (y + lineHeight(UI) > sh) printf("  SD warning ends at %d in %d\n", y + lineHeight(UI), sh);
+          CHECK(y + lineHeight(UI) <= sh);
+        }
+      }
+    }
+  }
 }
 
 // ---- Buffers: the Korean text, with its arguments at their longest, fits the buffer it is formatted into. ----
@@ -835,7 +945,7 @@ static void testPassword() {
   const int advance = kUi.getGlyph(static_cast<uint32_t>(w[0]))->advanceX;
   CHECK(textWidth(UI, false, "x" + w) + (transfer::kHotspotPassLen - 1) * advance ==
         textWidth(UI, false, "x" + std::string(transfer::kHotspotPassLen, w[0])));
-  CHECK(passwordCutShare("Password: %s") > 0.5);   // English is cut on most devices
+  CHECK(passwordCutShare("Password: %s") < 1e-5);
   const double ko = passwordCutShare(trIn(Language::KOREAN, StrId::PASSWORD_FMT));
   if (ko >= 1e-5) printf("  hotspot password cut on %.6f of devices\n", ko);
   CHECK(ko < 1e-5);
@@ -883,6 +993,10 @@ int main() {
   testLanguage();
   testGlyphs();
   testWidths();
+  testKeyGuide();
+  testHotspotAddress();
+  testCodeEntry();
+  testSdWarning();
   testRows();
   testVersionFits();
   testBuffers();
