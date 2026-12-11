@@ -42,6 +42,7 @@ bool readBQ27220CurrentMA(int16_t* outCurrent) {
 
 }  // namespace X3GPIO
 
+#if FREEINK_DEVICE_X3
 namespace {
 constexpr char HW_NAMESPACE[] = "cphw";
 constexpr char NVS_KEY_DEV_OVERRIDE[] = "dev_ovr";  // 0=auto, 1=x4, 2=x3
@@ -112,10 +113,15 @@ HalGPIO::DeviceType detectDeviceTypeWithFingerprint() {
 }
 
 }  // namespace
+#endif  // FREEINK_DEVICE_X3
 
 void HalGPIO::begin() {
 #if FREEINK_MCU_C3
+#if FREEINK_DEVICE_X3
   _deviceType = detectDeviceTypeWithFingerprint();
+#else
+  _deviceType = DeviceType::X4;  // an X4-only build has no X3 panel driver, so nothing to detect
+#endif
   BoardConfig::selectDevice(deviceIsX3() ? BoardConfig::Board::XteinkX3 : BoardConfig::Board::XteinkX4);
 
   // Resolve the per-batch controller before SPI owns the display pins. FreeInk
