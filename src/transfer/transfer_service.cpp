@@ -14,6 +14,7 @@
 #include "../update/update_notice.h"
 #include "../settings_menu.h"
 #include "../sync/cloud_service.h"
+#include "../diag/mem_diag.h"
 
 #include <Arduino.h>
 #include <DNSServer.h>
@@ -316,6 +317,7 @@ void startHotspot() {
   cloud::radioTakenOver();   // a sync in progress is stopped; it runs again later
   wifiSetHotspot(true);
   WiFi.disconnect(true);
+  memdiag::stage("Wi-Fi start: hotspot");
   WiFi.mode(WIFI_AP);
   const uint64_t mac = ESP.getEfuseMac();
   char ssid[24];
@@ -324,6 +326,7 @@ void startHotspot() {
   if (!WiFi.softAP(ssid, g_pass.c_str(), 1, 0, 4)) {
     DBG_PRINTLN("[XFER] hotspot did not start");
     WiFi.mode(WIFI_OFF);
+    memdiag::wifiOff();
     wifiSetHotspot(false);   // else cloud sync and saved-network Wi-Fi stay blocked until a restart
     g_error = tr(StrId::HOTSPOT_FAILED);
     g_phase = Phase::Failed;
@@ -389,6 +392,7 @@ void stop() {
   if (g_hotspot) {
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_OFF);
+    memdiag::wifiOff();
     wifiSetHotspot(false);
   }
   g_hotspot = false;

@@ -127,6 +127,7 @@ static void beginScan() {
   snprintf(statusText, sizeof(statusText), "%s", tr(StrId::SCANNING));
   networkCount = 0;
   selectedNet = 0;
+  memdiag::stage("Wi-Fi start: network list");
   WiFi.mode(WIFI_STA);
   WiFi.disconnect(true);
   WiFi.scanNetworks(true);  // async scan
@@ -484,6 +485,7 @@ bool wifiQuickBegin() {
   quick.idx = 0;
   quick.state = QuickWifi::Connecting;
   // Look first: only saved networks that are actually in range are tried (no 10 s wait on one that is not).
+  memdiag::stage("Wi-Fi start: saved networks");
   WiFi.mode(WIFI_STA);
   WiFi.disconnect(true);
   WiFi.scanNetworks(true);
@@ -595,6 +597,7 @@ void wifiSyncStop() {
   cloud::screenClose();
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
+  memdiag::wifiOff();
 
   syncActive = false;
   saveProblem = nullptr;

@@ -64,26 +64,53 @@ void logStage() {
     g_stepWindow = false;
     snprintf(prev, sizeof(prev), " | step before: low %u B", (unsigned)stepLow);
   }
-  Serial.printf("[MEM] %-28s internal %u KB free, %u KB largest, %u KB lowest since boot%s | PSRAM %u KB free\n", g_stage,
+  char dma[48] = "";
+#if !defined(CONFIG_SPIRAM)
+  snprintf(dma, sizeof(dma), " | DMA %u B free, %u B largest", (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
+#endif
+  Serial.printf("[MEM] %-28s internal %u KB free, %u KB largest, %u KB lowest since boot%s | PSRAM %u KB free%s\n", g_stage,
                 kb(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)), kb(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
-                kb(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)), prev, kb(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+                kb(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)), prev, kb(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+                dma);
   if (g_watching.load() && heap_caps_monitor_local_minimum_free_size_start() == ESP_OK) g_stepWindow = true;
 }
 
-// Stack each task has never touched (bytes). Tasks are found by name, so a missing one is skipped.
-void logStacks() {
+// Stack each task has never touched (bytes), as " name=N". Tasks are found by name, so a missing one is skipped.
+int appendStacks(char* line, int size, int n) {
   static const char* names[] = {"loopTask", "ms_https", "ble_conn", "nimble_host", "wifi", "tiT", "esp_timer", "sys_evt"};
-  char line[256];
-  int n = snprintf(line, sizeof(line), "[MEM] stack never used (bytes):");
   for (const char* name : names) {
     TaskHandle_t h = xTaskGetHandle(name);
-    if (!h || n >= (int)sizeof(line)) continue;
-    n += snprintf(line + n, sizeof(line) - n, " %s=%u", name, (unsigned)uxTaskGetStackHighWaterMark(h));
+    if (!h || n >= size) continue;
+    n += snprintf(line + n, size - n, " %s=%u", name, (unsigned)uxTaskGetStackHighWaterMark(h));
   }
+  return n;
+}
+
+void logStacks() {
+  char line[256];
+  appendStacks(line, sizeof(line), snprintf(line, sizeof(line), "[MEM] stack never used (bytes):"));
   Serial.println(line);
 }
 
 }  // namespace
+
+#if !defined(CONFIG_SPIRAM)
+void boot(const char* step) {
+  Serial.printf("[BOOT-MEM] %-10s internal %u B free, %u B largest | DMA %u B free, %u B largest\n", step,
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
+}
+
+int appendX4Heap(char* line, int size, int n) {
+  if (n < size) {
+    n += snprintf(line + n, size - n, " dma_free=%u dma_largest=%u stacks:", (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
+  }
+  return appendStacks(line, size, n);
+}
+#endif
 
 void stage(const char* label) {
   setStage(label);

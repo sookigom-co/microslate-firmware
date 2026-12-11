@@ -44,6 +44,7 @@
 #include "frontlight.h"
 #include "screen_refresh.h"
 #include "ui_prefs.h"
+#include "diag/mem_diag.h"
 #if (defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO) || (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC)
 #include <XteinkDetect.h>
 #endif
@@ -252,11 +253,15 @@ static void logHeap() {
   static unsigned long next = 5000;
   if (millis() < next) return;
   next = millis() + 30000;
-  DBG_PRINTF("[HEAP] up=%lus screen=%d ble=%d free=%u largest=%u lowest=%u stack_left=%u\n", millis() / 1000,
-             (int)currentState, (int)getConnectionState(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
-             (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+  char line[320];
+  const int n = snprintf(line, sizeof(line), "[HEAP] up=%lus screen=%d ble=%d free=%u largest=%u lowest=%u stack_left=%u",
+                         millis() / 1000, (int)currentState, (int)getConnectionState(),
+                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                         (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                         (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+  memdiag::appendX4Heap(line, sizeof(line), n);
+  DBG_PRINTF("%s\n", line);
 }
 #endif
 
@@ -307,6 +312,7 @@ void setup() {
   GfxRenderer::setPanelInset(12, 8);
 #endif
   display.begin();
+  memdiag::boot("display");
   light::begin();
   refresh::begin();
 
@@ -318,9 +324,11 @@ void setup() {
   applyOrientation();
 
   editorInit();
+  memdiag::boot("editor");
   inputSetup();
   wallclock::begin();   // the clock chip's time, before the card: notes are dated from it
   fileManagerSetup();
+  memdiag::boot("file list");
   cloud::init();   // OneDrive sync service (idle until the user connects an account)
   sleepscr::init();   // sleep screen choice (Stock or My pictures)
 
@@ -332,6 +340,7 @@ void setup() {
   keyboardLayoutsInit(uiprefs::layoutFile(), uiprefs::legacyLayout());   // reads /.config/microslate/layouts on the SD card
 
   bleSetup();
+  memdiag::boot("bluetooth");
 #ifndef RELEASE_BUILD
   keepUsbSerialUp();
 #endif
@@ -381,6 +390,7 @@ void setup() {
   renderer.displayBuffer(HalDisplay::FULL_REFRESH);
 
   screenDirty = true;
+  memdiag::boot("setup end");
 }
 
 // Enter deep sleep - matches crosspoint pattern
