@@ -1,35 +1,16 @@
 #include "shared_json_file.h"
 
 #include <SDCardManager.h>
-#include <cJSON.h>
 
 #include <cstdint>
-#include <cstring>
+
+#include "sd_safe.h"
 
 namespace shared_json_file {
 
 namespace {
 
 constexpr char CONFIG_DIR[] = "/.config";
-
-// False when arrays or objects nest deeper than `maxDepth` outside string literals.
-bool nestingWithinLimit(const char* text, const int maxDepth) {
-  int depth = 0;
-  bool inString = false;
-  for (const char* p = text; *p; p++) {
-    if (inString) {
-      if (*p == '\\' && p[1]) p++;
-      else if (*p == '"') inString = false;
-    } else if (*p == '"') {
-      inString = true;
-    } else if (*p == '[' || *p == '{') {
-      if (++depth > maxDepth) return false;
-    } else if (*p == ']' || *p == '}') {
-      if (--depth < 0) return false;
-    }
-  }
-  return true;
-}
 
 }  // namespace
 
@@ -48,32 +29,9 @@ ReadResult read(const char* path, char* buf, const size_t cap) {
   return ReadResult::Loaded;
 }
 
-cJSON* parseObject(const char* text, const int maxDepth) {
-  if (!nestingWithinLimit(text, maxDepth)) return nullptr;
-  cJSON* root = cJSON_Parse(text);
-  if (cJSON_IsObject(root)) return root;
-  cJSON_Delete(root);
-  return nullptr;
-}
-
-bool writeReplacing(const char* path, const char* tmpPath, const char* text) {
+bool write(const char* path, const char* text, const size_t len) {
   if (!SdMan.exists(CONFIG_DIR) && !SdMan.mkdir(CONFIG_DIR)) return false;
-  // remove() needs the same write access; check it before the .tmp is truncated.
-  if (SdMan.exists(path)) {
-    auto existing = SdMan.open(path, O_WRONLY);
-    if (!existing.isOpen()) return false;
-    existing.close();
-  }
-  auto file = SdMan.open(tmpPath, O_WRONLY | O_CREAT | O_TRUNC);
-  if (!file.isOpen()) return false;
-  const size_t len = strlen(text);
-  const bool written = file.write(text, len) == len;
-  if (!file.close() || !written) {
-    SdMan.remove(tmpPath);
-    return false;
-  }
-  if (SdMan.exists(path) && !SdMan.remove(path)) return false;
-  return SdMan.rename(tmpPath, path);
+  return sdWriteSafely(path, text, len);
 }
 
 }  // namespace shared_json_file

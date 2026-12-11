@@ -12,14 +12,17 @@ size_t editorGetLength();
 int editorGetCursorPosition();
 
 // Editing operations
-void editorInsertChar(char c);
 void editorInsertText(const char* text);
 void editorDeleteChar();     // Backspace
 void editorDeleteForward();  // Delete key
-// Replace the character before the cursor (if `removePrevChar`) with `text`, in
-// one step. Used by the Hangul composer to swap the syllable being typed.
-// Returns false (and changes nothing) when the result would not fit.
+// Replaces the selection, or the character before the cursor when removePrevChar, by text; false when it does not fit.
 bool editorReplaceBeforeCursor(bool removePrevChar, const char* text);
+// Bumped by every change to the text, from any path (typing, undo, paste, autocorrect, another note).
+uint32_t editorChangeCount();
+// Undo/redo (edit_history.h): typing goes back a word at a time; paste, cut and typing over a selection one step each.
+// False when there is nothing to undo or redo.
+bool editorUndo();
+bool editorRedo();
 
 // Cursor movement. extend=true keeps an anchor so the range between the anchor
 // and the cursor becomes the selection (Shift+arrow). extend=false collapses an
@@ -32,13 +35,27 @@ void editorMoveCursorDown(bool extend = false);
 void editorMoveCursorHome(bool extend = false);
 void editorMoveCursorEnd(bool extend = false);
 
+// Touch/pointer positioning. SetCursorPosition puts the cursor at a byte offset
+// (snapped to a UTF-8 boundary); extend=true keeps/arms the selection anchor.
+// SelectWordAt selects the word under the offset (false if there is none).
+// ScrollViewport scrolls the visible lines without moving the cursor.
+void editorSetCursorPosition(int pos, bool extend = false);
+bool editorSelectWordAt(int pos);
+// GetWordBounds: the [lo, hi) byte range of the word under the offset (or just
+// before it); false when there is none. SelectRange sets an exact selection with
+// the cursor at `cursor` (anchor and cursor may be in either order).
+bool editorGetWordBounds(int pos, int* lo, int* hi);
+void editorSelectRange(int anchor, int cursor);
+void editorScrollViewport(int deltaLines);
+
 // Selection + clipboard. Selection is empty when anchor == cursor; the range is a
 // half-open byte interval [lo, hi) on character boundaries. The clipboard is
 // internal to the device and survives opening/creating another note.
 void editorSelectAll();
 bool editorHasSelection();
 bool editorGetSelectionRange(int* lo, int* hi);
-void editorCopy();
+bool editorHasClipboard();
+bool editorCopy();   // false: nothing selected, or no memory for the copy
 void editorCut();
 void editorPaste();
 
@@ -52,18 +69,18 @@ bool editorFindNext(const char* query);
 bool editorHasParagraphBreakPending();
 void editorClearParagraphBreak();
 
+// True for a few seconds after a key or paste was refused because the note is full (the header says "Note full").
+bool editorNoteFullShowing();
+
 // Line/viewport management
 void editorSetCharsPerLine(int cpl);
-// Wrap by pixel width instead: `advance` returns a code point's advance in the
-// editor font, `fontKey` identifies that font so a font change rewraps.
-void editorSetWrapWidth(int widthPx, int fontKey, int (*advance)(uint32_t cp));
+// Wrap by pixel width (ASCII table, advance() for other code points); fontKey changes rewrap; maxPx 0 uses charsPerLine
+void editorSetPixelWrap(int maxPx, const uint16_t* w128, int fallback, int (*advance)(uint32_t cp), int fontKey);
 void editorSetVisibleLines(int n);   // Tell editor how many lines are visible on screen
 int editorGetStoredVisibleLines();   // Get the last set visible lines count
 void editorRecalculateLines();
-int editorGetVisibleLines(int lineHeight, int textAreaHeight);
 int editorGetViewportStart();
 int editorGetCursorLine();
-int editorGetCursorCol();
 int editorGetLineCount();
 int editorGetLinePosition(int lineIndex);
 

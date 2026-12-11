@@ -1,9 +1,15 @@
 #include "text_editor.h"
+#include "editor_layout.h"
+#include "edit_history.h"
+#include "editor_prof.h"
+#include <Arduino.h>
 #include <cstring>
 #include <algorithm>
+#include <esp_heap_caps.h>
 
 // --- Text buffer ---
-static char textBuffer[TEXT_BUFFER_SIZE];
+// Allocated in editorInit(): from PSRAM when the board has it, otherwise from the heap.
+static char* textBuffer = nullptr;
 static size_t textLength = 0;
 static int cursorPosition = 0;
 
@@ -12,11 +18,15 @@ static int cursorPosition = 0;
 // between it and cursorPosition (empty if they coincide). The clipboard is a
 // separate buffer that persists across notes (never cleared on load/clear).
 static int selectionAnchor = -1;
-static char clipboard[TEXT_BUFFER_SIZE];
+static char* clipboard = nullptr;
 static size_t clipboardLen = 0;
 
 // Set when a newline is inserted; consumed by the autosave (paragraph-break flush).
 static bool paragraphBreakPending = false;
+
+// millis() of the last key or paste refused because the note is full (0: none); the header shows "Note full".
+static uint32_t noteFullAtMs = 0;
+static constexpr uint32_t kNoteFullShowMs = 3000;
 
 // --- File metadata ---
 static char currentFile[MAX_FILENAME_LEN] = "";
@@ -24,19 +34,22 @@ static char currentTitle[MAX_TITLE_LEN] = "Untitled";
 static bool unsavedChanges = false;
 
 // --- Line management ---
-static int linePositions[MAX_LINES];  // Index into textBuffer for start of each line
-static int lineCount = 0;
+// Line starts (editor_layout.h). The table grows as the note gets longer, up to MAX_LINES. After an edit only the lines
+// around it are wrapped again; lineBreaksDirty asks for a full layout (a note loaded, the font or width changed).
+static edlayout::LineTable lines;
+static int layoutScratch[256];   // new line starts of one edit; more than this and the whole note is laid out
+static uint32_t editGen = 0;     // bumped by every change to the text (the word count cache)
 static int cursorLine = 0;
 static int cursorCol = 0;
 static int viewportStartLine = 0;
 static int charsPerLine = 40;
 static int storedVisibleLines = 20;  // Updated by renderer each frame
-static bool lineBreaksDirty = true;  // Only recompute line breaks when buffer/wrap settings change
-
-// Pixel wrap (editorSetWrapWidth). When wrapAdvance is null, lines wrap by charsPerLine.
-static int wrapWidthPx = 0;
-static int wrapFontKey = 0;
-static int (*wrapAdvance)(uint32_t cp) = nullptr;
+static uint16_t pxW[128];
+static int pxFallback = 0;
+static int (*pxAdvance)(uint32_t cp) = nullptr;
+static int pxFontKey = 0;
+static int pxMax = 0;  // >0: wrap by pixel width instead of character count
+static bool lineBreaksDirty = true;  // Only recompute line breaks when buffer/charsPerLine changes
 
 // Forward declaration
 static void ensureCursorVisible(int visibleLines);
@@ -82,74 +95,9 @@ static int utf8CountChars(int start, int end) {
   return count;
 }
 
-static uint32_t utf8CodepointAt(int pos) {
-  const unsigned char* p = reinterpret_cast<const unsigned char*>(textBuffer + pos);
-  const int len = utf8CharLenAt(pos);
-  switch (len) {
-    case 2: return ((p[0] & 0x1F) << 6) | (p[1] & 0x3F);
-    case 3: return ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
-    case 4: return ((p[0] & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
-    default: return p[0];
-  }
-}
-
-static int widthOfRange(int start, int end) {
-  int w = 0;
-  for (int i = start; i < end; i = utf8NextPos(i)) w += wrapAdvance(utf8CodepointAt(i));
-  return w;
-}
-
-// Word wrap by measured glyph widths. A word that would cross the right edge
-// moves to the next line; a word wider than the line breaks between characters.
-// A space may hang past the edge (it is invisible there); only a run of spaces wraps.
-static void wrapByPixels() {
-  int lineStart = 0;
-  int x = 0;
-  int lastSpace = -1;
-  for (int i = 0; i < (int)textLength && lineCount < MAX_LINES;) {
-    if (textBuffer[i] == '\n') {
-      linePositions[lineCount++] = i + 1;
-      lineStart = i + 1;
-      x = 0;
-      lastSpace = -1;
-      i++;
-      continue;
-    }
-
-    const int charEnd = utf8NextPos(i);
-    const int w = wrapAdvance(utf8CodepointAt(i));
-    if (textBuffer[i] == ' ') {
-      // One space may hang past the edge; further spaces (a held Space bar) wrap.
-      if (x > wrapWidthPx && i > lineStart) {
-        linePositions[lineCount++] = i;
-        lineStart = i;
-        lastSpace = -1;
-        x = 0;
-        if (lineCount >= MAX_LINES) break;
-      }
-      lastSpace = i;
-      x += w;
-      i = charEnd;
-      continue;
-    }
-
-    if (x + w > wrapWidthPx && i > lineStart) {
-      const int breakPos = (lastSpace >= lineStart) ? lastSpace + 1 : i;
-      linePositions[lineCount++] = breakPos;
-      lineStart = breakPos;
-      lastSpace = -1;
-      x = widthOfRange(breakPos, i);
-      if (lineCount >= MAX_LINES) break;
-    }
-
-    x += w;
-    i = charEnd;
-  }
-}
-
 static int lineContentEnd(int lineIndex) {
-  int lineStart = linePositions[lineIndex];
-  int lineEnd = (lineIndex + 1 < lineCount) ? linePositions[lineIndex + 1] : (int)textLength;
+  int lineStart = lines.pos[lineIndex];
+  int lineEnd = (lineIndex + 1 < lines.count) ? lines.pos[lineIndex + 1] : (int)textLength;
   if (lineEnd > lineStart && textBuffer[lineEnd - 1] == '\n') lineEnd--;
   return lineEnd;
 }
@@ -162,6 +110,83 @@ static int byteOffsetForColumn(int lineStart, int lineEnd, int col) {
   return std::min(pos, lineEnd);
 }
 
+static edlayout::WrapParams wrapParams() {
+  edlayout::WrapParams p;
+  p.pxMax = pxMax;
+  p.pxW = pxW;
+  p.pxFallback = pxFallback;
+  p.advance = pxAdvance;
+  p.charsPerLine = charsPerLine;
+  p.maxLineBytes = 511;   // ui_renderer draws a line from a 512-byte copy
+  return p;
+}
+
+// The line table grows in steps up to MAX_LINES (PSRAM when the board has it).
+static bool growLines(edlayout::LineTable& t, int need) {
+  if (need > MAX_LINES) return false;
+  int cap = t.cap ? t.cap : 1024;
+  while (cap < need) cap *= 2;
+  if (cap > MAX_LINES) cap = MAX_LINES;
+  const size_t bytes = (size_t)cap * sizeof(int);
+  void* p = heap_caps_realloc(t.pos, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  const bool inPsram = p != nullptr;
+  if (!p) p = heap_caps_realloc(t.pos, bytes, MALLOC_CAP_8BIT);
+  DBG_PRINTF("[EDIT] line table to %d lines (%u bytes) in %s\n", cap, (unsigned)bytes,
+             inPsram ? "PSRAM" : (p ? "INTERNAL RAM" : "nothing: no memory"));
+  if (!p) return false;
+  t.pos = (int*)p;
+  t.cap = cap;
+  return true;
+}
+
+// text[at, at + oldLen) became newLen bytes: lay out the lines around the change (or everything later, when a full
+// layout is already due).
+static void textChanged(int at, int oldLen, int newLen) {
+  unsavedChanges = true;
+  editGen++;
+  if (!lineBreaksDirty) {
+    MS_PROF("wrap");
+    edlayout::update(lines, textBuffer, (int)textLength, at, oldLen, newLen, wrapParams(), layoutScratch,
+                     (int)(sizeof(layoutScratch) / sizeof(layoutScratch[0])));
+  }
+}
+
+// The undo history keeps what a change removes and inserts (edit_history.h). Called just before the change.
+static void recordChange(int at, int removedLen, const char* inserted, int insertedLen, edhist::Kind kind) {
+  edhist::record(at, textBuffer + at, removedLen, inserted, insertedLen, kind, cursorPosition);
+}
+
+// True when text is exactly one UTF-8 character (a typed key), which undo groups into words.
+static bool isOneChar(const char* text, size_t len) {
+  const unsigned char c = (unsigned char)text[0];
+  const size_t n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
+  return n == len;
+}
+
+// Undo and redo: replace text[at, at + oldLen) by newLen bytes, with no history of its own.
+static void replaceRaw(int at, int oldLen, const char* text, int newLen) {
+  memmove(textBuffer + at + newLen, textBuffer + at + oldLen, textLength - at - oldLen);
+  if (newLen > 0) memcpy(textBuffer + at, text, (size_t)newLen);
+  textLength = textLength - oldLen + newLen;
+  textBuffer[textLength] = '\0';
+  textChanged(at, oldLen, newLen);
+}
+
+static bool applyHistory(bool (*step)(edhist::Change*)) {
+  edhist::Change ch;
+  if (!step(&ch)) return false;
+  selectionAnchor = -1;
+  replaceRaw(ch.at, ch.oldLen, ch.newText, ch.newLen);
+  cursorPosition = std::max(0, std::min(ch.cursor, (int)textLength));
+  edhist::breakGroup();   // typing after an undo or redo is a step of its own
+  editorRecalculateLines();
+  ensureCursorVisible(storedVisibleLines);
+  return true;
+}
+
+bool editorUndo() { return applyHistory(edhist::undo); }
+bool editorRedo() { return applyHistory(edhist::redo); }
+
 static void deleteByteRange(int start, int end) {
   if (start < 0 || end <= start || start >= (int)textLength) return;
   end = std::min(end, (int)textLength);
@@ -169,82 +194,28 @@ static void deleteByteRange(int start, int end) {
   memmove(textBuffer + start, textBuffer + end, textLength - end);
   textLength -= (end - start);
   cursorPosition = start;
+  selectionAnchor = -1;   // an edit ends the selection, an empty one too
   textBuffer[textLength] = '\0';
-  unsavedChanges = true;
-  lineBreaksDirty = true;
+  textChanged(start, end - start, 0);
 
   editorRecalculateLines();
   ensureCursorVisible(storedVisibleLines);
 }
 
-// Recalculate line breaks (word wrap) and cursor position.
-// The O(textLength) line break loop only runs when the buffer or wrap settings changed.
-// Cursor line/col is always recomputed (cheap O(cursorLine) with early exit).
+// Lay out the whole note when it is due (lineBreaksDirty), then find the cursor's line and column.
 void editorRecalculateLines() {
   if (lineBreaksDirty) {
-    lineCount = 0;
-    linePositions[0] = 0;
-    lineCount = 1;
-
-    if (wrapAdvance && wrapWidthPx > 0) {
-      wrapByPixels();
-      lineBreaksDirty = false;
-    }
-
-    int col = 0;
-    int lastSpace = -1;
-
-    for (int i = 0; lineBreaksDirty && i < (int)textLength && lineCount < MAX_LINES;) {
-      if (textBuffer[i] == '\n') {
-        // Hard line break
-        if (lineCount < MAX_LINES) {
-          linePositions[lineCount] = i + 1;
-          lineCount++;
-        }
-        col = 0;
-        lastSpace = -1;
-        i++;
-        continue;
-      }
-
-      int charEnd = utf8NextPos(i);
-      if (textBuffer[i] == ' ') {
-        lastSpace = i;
-      }
-
-      col++;
-      if (col >= charsPerLine) {
-        // Word wrap
-        int breakPos;
-        if (lastSpace > linePositions[lineCount - 1]) {
-          breakPos = lastSpace + 1; // Break after space
-        } else {
-          breakPos = charEnd;  // Hard break mid-word, but never inside UTF-8
-        }
-
-        if (lineCount < MAX_LINES) {
-          linePositions[lineCount] = breakPos;
-          lineCount++;
-        }
-        col = utf8CountChars(breakPos, charEnd);
-        lastSpace = -1;
-      }
-
-      i = charEnd;
-    }
+    MS_PROF("layout");
+    edlayout::rebuild(lines, textBuffer, (int)textLength, wrapParams());
     lineBreaksDirty = false;
   }
-
-  // Compute cursor line and column (always — cheap O(cursorLine) with early exit)
-  cursorLine = 0;
-  for (int i = 1; i < lineCount; i++) {
-    if (cursorPosition >= linePositions[i]) {
-      cursorLine = i;
-    } else {
-      break;
-    }
+  if (lines.count <= 0) {   // no memory for even one line: behave as one empty line
+    cursorLine = 0;
+    cursorCol = 0;
+    return;
   }
-  cursorCol = utf8CountChars(linePositions[cursorLine], cursorPosition);
+  cursorLine = edlayout::lineOf(lines, cursorPosition);
+  cursorCol = utf8CountChars(lines.pos[cursorLine], cursorPosition);
 }
 
 // Ensure cursor is visible by adjusting viewport
@@ -258,10 +229,24 @@ static void ensureCursorVisible(int visibleLines) {
   }
 
   if (viewportStartLine < 0) viewportStartLine = 0;
-  if (viewportStartLine >= lineCount) viewportStartLine = std::max(0, lineCount - 1);
+  if (viewportStartLine >= lines.count) viewportStartLine = std::max(0, lines.count - 1);
+}
+
+static void* editorAlloc(size_t bytes) {
+  void* p = heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!p) p = heap_caps_calloc(1, bytes, MALLOC_CAP_8BIT);
+  return p;
 }
 
 void editorInit() {
+  if (!textBuffer) {
+    textBuffer = (char*)editorAlloc(TEXT_BUFFER_SIZE);
+    lines.grow = growLines;
+    growLines(lines, 1);
+    uint8_t* hist = (uint8_t*)editorAlloc(UNDO_HISTORY_SIZE);   // no memory: undo is off, nothing else changes
+    edhist::init(hist, hist ? UNDO_HISTORY_SIZE : 0);
+  }
+  edhist::clear();
   memset(textBuffer, 0, TEXT_BUFFER_SIZE);
   textLength = 0;
   cursorPosition = 0;
@@ -271,10 +256,12 @@ void editorInit() {
   unsavedChanges = false;
   viewportStartLine = 0;
   lineBreaksDirty = true;
+  editGen++;
   editorRecalculateLines();
 }
 
 void editorClear() {
+  edhist::clear();   // a new note: nothing to undo
   memset(textBuffer, 0, TEXT_BUFFER_SIZE);
   textLength = 0;
   cursorPosition = 0;
@@ -282,16 +269,32 @@ void editorClear() {
   unsavedChanges = false;
   viewportStartLine = 0;
   lineBreaksDirty = true;
+  editGen++;
   editorRecalculateLines();
 }
 
 void editorLoadBuffer(size_t length) {
+#if defined(MS_EDITOR_PROF)
+  // In-place speed check on the real note buffer, right after load. It must move all `length` bytes both ways: moving
+  // length - 1 (as it did until 2026-11-01) left the last byte a copy of the one before it, and a save then wrote
+  // that changed last character to the card. There is always room for one more byte (the terminator's place).
+  if (length > 2 && length < TEXT_BUFFER_SIZE) {
+    const uint32_t t0 = micros();
+    memmove(textBuffer + 1, textBuffer, length);
+    const uint32_t t1 = micros();
+    memmove(textBuffer, textBuffer + 1, length);
+    Serial.printf("[BENCH] load %u bytes: memmove in the note buffer = %u us\n", (unsigned)length, (unsigned)(t1 - t0));
+  }
+#endif
+  edhist::clear();   // another note opened: nothing to undo
+  if (length > TEXT_BUFFER_SIZE - 1) length = TEXT_BUFFER_SIZE - 1;   // room for the terminator
   textLength = length;
   textBuffer[textLength] = '\0';
   cursorPosition = (int)textLength;  // Start at end
   selectionAnchor = -1;
   viewportStartLine = 0;
   lineBreaksDirty = true;
+  editGen++;
   editorRecalculateLines();
   // Scroll to show cursor
   ensureCursorVisible(storedVisibleLines);
@@ -301,7 +304,12 @@ char* editorGetBuffer() { return textBuffer; }
 size_t editorGetLength() { return textLength; }
 int editorGetCursorPosition() { return cursorPosition; }
 
+// Counted again only after the text changed (a 512 KB note takes a while to count, and the header asks every redraw).
 int editorGetWordCount() {
+  static uint32_t countedGen = 0xFFFFFFFF;
+  static int cached = 0;
+  if (countedGen == editGen) return cached;
+  MS_PROF("words");
   int count = 0;
   bool inWord = false;
   for (size_t i = 0; i < textLength; i++) {
@@ -312,53 +320,94 @@ int editorGetWordCount() {
       if (!inWord) { count++; inWord = true; }
     }
   }
+  countedGen = editGen;
+  cached = count;
   return count;
 }
 
-void editorInsertChar(char c) {
-  char text[2] = {c, '\0'};
-  editorInsertText(text);
-}
-
 void editorInsertText(const char* text) {
+  MS_PROF("insert");
   if (!text || text[0] == '\0') return;
-  if (strchr(text, '\n')) paragraphBreakPending = true;  // flag paragraph breaks for autosave
-  // Typing over a selection replaces it.
-  if (editorHasSelection()) {
-    int lo, hi;
-    editorGetSelectionRange(&lo, &hi);
-    selectionAnchor = -1;
-    deleteByteRange(lo, hi);  // cursor now at lo
-  }
   size_t insertLen = strlen(text);
-  if (textLength + insertLen >= TEXT_BUFFER_SIZE) return;
+  int lo, hi;
+  const bool replacing = editorGetSelectionRange(&lo, &hi);
+  // Too big for the note: change nothing (not even the selection) and say so in the header.
+  if (!edlayout::replacementFits(textLength, replacing ? (size_t)(hi - lo) : 0, insertLen, TEXT_BUFFER_SIZE)) {
+    noteFullAtMs = millis() | 1;
+    DBG_PRINTF("[EDIT] note full: %u bytes do not fit (%u of %u used)\n", (unsigned)insertLen, (unsigned)textLength,
+               (unsigned)(TEXT_BUFFER_SIZE - 1));
+    return;
+  }
+  if (strchr(text, '\n')) paragraphBreakPending = true;  // flag paragraph breaks for autosave
+  if (replacing) recordChange(lo, hi - lo, text, (int)insertLen, edhist::Kind::Other);
+  else recordChange(cursorPosition, 0, text, (int)insertLen,
+                    isOneChar(text, insertLen) ? edhist::Kind::Typing : edhist::Kind::Other);
+  // Typing over a selection replaces it.
+  if (replacing) deleteByteRange(lo, hi);  // cursor now at lo
+  selectionAnchor = -1;   // an edit ends the selection, an empty one too
 
   // Shift text right
+  MS_PROF("memmove");
   memmove(textBuffer + cursorPosition + insertLen,
           textBuffer + cursorPosition,
           textLength - cursorPosition);
   memcpy(textBuffer + cursorPosition, text, insertLen);
+  const int at = cursorPosition;
   cursorPosition += insertLen;
   textLength += insertLen;
   textBuffer[textLength] = '\0';
-  unsavedChanges = true;
-  lineBreaksDirty = true;
+  textChanged(at, 0, (int)insertLen);
 
   editorRecalculateLines();
   ensureCursorVisible(storedVisibleLines);
 }
+
+bool editorReplaceBeforeCursor(bool removePrevChar, const char* text) {
+  const size_t insertLen = text ? strlen(text) : 0;
+  int lo, hi;
+  const bool replacing = editorGetSelectionRange(&lo, &hi);
+  if (!replacing) {
+    hi = cursorPosition;
+    lo = removePrevChar ? utf8PrevPos(cursorPosition) : cursorPosition;
+  }
+  if (!edlayout::replacementFits(textLength, (size_t)(hi - lo), insertLen, TEXT_BUFFER_SIZE)) {
+    noteFullAtMs = millis() | 1;
+    DBG_PRINTF("[EDIT] note full: %u bytes do not fit (%u of %u used)\n", (unsigned)insertLen, (unsigned)textLength,
+               (unsigned)(TEXT_BUFFER_SIZE - 1));
+    return false;
+  }
+  selectionAnchor = -1;
+  if (hi == lo && insertLen == 0) return true;
+  if (replacing) recordChange(lo, hi - lo, text, (int)insertLen, edhist::Kind::Other);
+  else edhist::recordCompose(lo, textBuffer + lo, hi - lo, text, (int)insertLen, cursorPosition);
+
+  memmove(textBuffer + lo + insertLen, textBuffer + hi, textLength - hi);
+  if (insertLen) memcpy(textBuffer + lo, text, insertLen);
+  textLength = textLength - (hi - lo) + insertLen;
+  textBuffer[textLength] = '\0';
+  cursorPosition = lo + (int)insertLen;
+  textChanged(lo, hi - lo, (int)insertLen);
+
+  editorRecalculateLines();
+  ensureCursorVisible(storedVisibleLines);
+  return true;
+}
+
+uint32_t editorChangeCount() { return editGen; }
 
 void editorDeleteChar() {
   if (editorHasSelection()) {
     int lo, hi;
     editorGetSelectionRange(&lo, &hi);
     selectionAnchor = -1;
+    recordChange(lo, hi - lo, nullptr, 0, edhist::Kind::Other);
     deleteByteRange(lo, hi);
     return;
   }
   if (cursorPosition <= 0 || textLength == 0) return;
 
   int start = utf8PrevPos(cursorPosition);
+  recordChange(start, cursorPosition - start, nullptr, 0, edhist::Kind::Backspace);
   deleteByteRange(start, cursorPosition);
 }
 
@@ -367,18 +416,22 @@ void editorDeleteForward() {
     int lo, hi;
     editorGetSelectionRange(&lo, &hi);
     selectionAnchor = -1;
+    recordChange(lo, hi - lo, nullptr, 0, edhist::Kind::Other);
     deleteByteRange(lo, hi);
     return;
   }
   if (cursorPosition >= (int)textLength) return;
 
   int end = utf8NextPos(cursorPosition);
+  recordChange(cursorPosition, end - cursorPosition, nullptr, 0, edhist::Kind::DeleteFwd);
   deleteByteRange(cursorPosition, end);
 }
 
 // Called at the start of a cursor move: extend=true arms/keeps the selection
-// anchor; extend=false drops any selection.
+// anchor; extend=false drops any selection. A moved cursor also ends the undo word (edit_history.h): typing after
+// the cursor went away and came back is a step of its own.
 static void updateSelectionAnchor(bool extend) {
+  edhist::breakGroup();
   if (extend) {
     if (selectionAnchor < 0) selectionAnchor = cursorPosition;
   } else {
@@ -392,6 +445,7 @@ void editorMoveCursorLeft(bool extend) {
     int lo, hi;
     editorGetSelectionRange(&lo, &hi);
     selectionAnchor = -1;
+    edhist::breakGroup();
     cursorPosition = lo;
     editorRecalculateLines();
     ensureCursorVisible(storedVisibleLines);
@@ -410,6 +464,7 @@ void editorMoveCursorRight(bool extend) {
     int lo, hi;
     editorGetSelectionRange(&lo, &hi);
     selectionAnchor = -1;
+    edhist::breakGroup();
     cursorPosition = hi;
     editorRecalculateLines();
     ensureCursorVisible(storedVisibleLines);
@@ -429,7 +484,7 @@ void editorMoveCursorUp(bool extend) {
   if (cursorLine <= 0) return;
 
   int targetLine = cursorLine - 1;
-  int lineStart = linePositions[targetLine];
+  int lineStart = lines.pos[targetLine];
   int lineEnd = lineContentEnd(targetLine);
 
   cursorPosition = byteOffsetForColumn(lineStart, lineEnd, cursorCol);
@@ -439,10 +494,10 @@ void editorMoveCursorUp(bool extend) {
 
 void editorMoveCursorDown(bool extend) {
   updateSelectionAnchor(extend);
-  if (cursorLine >= lineCount - 1) return;
+  if (cursorLine >= lines.count - 1) return;
 
   int targetLine = cursorLine + 1;
-  int lineStart = linePositions[targetLine];
+  int lineStart = lines.pos[targetLine];
   int lineEnd = lineContentEnd(targetLine);
 
   cursorPosition = byteOffsetForColumn(lineStart, lineEnd, cursorCol);
@@ -452,7 +507,7 @@ void editorMoveCursorDown(bool extend) {
 
 void editorMoveCursorHome(bool extend) {
   updateSelectionAnchor(extend);
-  cursorPosition = linePositions[cursorLine];
+  cursorPosition = lines.pos[cursorLine];
   editorRecalculateLines();
   ensureCursorVisible(storedVisibleLines);
 }
@@ -460,8 +515,8 @@ void editorMoveCursorHome(bool extend) {
 void editorMoveCursorEnd(bool extend) {
   updateSelectionAnchor(extend);
   int lineEnd;
-  if (cursorLine + 1 < lineCount) {
-    lineEnd = linePositions[cursorLine + 1];
+  if (cursorLine + 1 < lines.count) {
+    lineEnd = lines.pos[cursorLine + 1];
     // Step back over newline if present
     if (lineEnd > 0 && textBuffer[lineEnd - 1] == '\n') lineEnd--;
   } else {
@@ -470,6 +525,86 @@ void editorMoveCursorEnd(bool extend) {
   cursorPosition = lineEnd;
   editorRecalculateLines();
   ensureCursorVisible(storedVisibleLines);
+}
+
+// --- Touch / pointer positioning ---
+
+// Pull a byte offset into [0, textLength] and onto a UTF-8 character boundary.
+static int snapToBoundary(int pos) {
+  if (pos < 0) return 0;
+  if (pos > (int)textLength) return (int)textLength;
+  while (pos > 0 && pos < (int)textLength && isUtf8ContinuationByte(static_cast<unsigned char>(textBuffer[pos]))) {
+    pos--;
+  }
+  return pos;
+}
+
+void editorSetCursorPosition(int pos, bool extend) {
+  updateSelectionAnchor(extend);
+  cursorPosition = snapToBoundary(pos);
+  editorRecalculateLines();
+  ensureCursorVisible(storedVisibleLines);
+}
+
+// Letters, digits and every multi-byte UTF-8 byte count as word bytes, so words in
+// any script stay whole. An apostrophe is word-internal ("don't") but is trimmed
+// from the ends of the selection.
+static bool isWordByte(unsigned char c) {
+  if (c >= 0x80) return true;
+  return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '\'';
+}
+
+bool editorGetWordBounds(int pos, int* lo, int* hi) {
+  const int len = (int)textLength;
+  if (len == 0) return false;
+  int p = snapToBoundary(pos);
+  bool onWord = p < len && isWordByte(static_cast<unsigned char>(textBuffer[p]));
+  // A press just past the end of a word still means that word.
+  if (!onWord && p > 0 && isWordByte(static_cast<unsigned char>(textBuffer[p - 1]))) {
+    p--;
+    onWord = true;
+  }
+  if (!onWord) return false;
+
+  int a = p;
+  while (a > 0 && isWordByte(static_cast<unsigned char>(textBuffer[a - 1]))) a--;
+  int b = p;
+  while (b < len && isWordByte(static_cast<unsigned char>(textBuffer[b]))) b++;
+  while (a < b && textBuffer[a] == '\'') a++;
+  while (b > a && textBuffer[b - 1] == '\'') b--;
+  if (b <= a) return false;
+  if (lo) *lo = a;
+  if (hi) *hi = b;
+  return true;
+}
+
+bool editorSelectWordAt(int pos) {
+  int lo, hi;
+  if (!editorGetWordBounds(pos, &lo, &hi)) return false;
+  edhist::breakGroup();
+  selectionAnchor = lo;
+  cursorPosition = hi;
+  editorRecalculateLines();
+  ensureCursorVisible(storedVisibleLines);
+  return true;
+}
+
+void editorSelectRange(int anchor, int cursor) {
+  edhist::breakGroup();
+  selectionAnchor = snapToBoundary(anchor);
+  cursorPosition = snapToBoundary(cursor);
+  editorRecalculateLines();
+  ensureCursorVisible(storedVisibleLines);
+}
+
+// Scroll the viewport without touching the cursor (drag-to-scroll). The next
+// cursor move or keystroke brings the cursor back into view, as on a phone.
+void editorScrollViewport(int deltaLines) {
+  int maxStart = lines.count - storedVisibleLines;
+  if (maxStart < 0) maxStart = 0;
+  viewportStartLine += deltaLines;
+  if (viewportStartLine > maxStart) viewportStartLine = maxStart;
+  if (viewportStartLine < 0) viewportStartLine = 0;
 }
 
 // --- Selection + clipboard ---
@@ -490,39 +625,44 @@ bool editorGetSelectionRange(int* lo, int* hi) {
 
 void editorSelectAll() {
   if (textLength == 0) return;
+  edhist::breakGroup();
   selectionAnchor = 0;
   cursorPosition = (int)textLength;
   editorRecalculateLines();
   ensureCursorVisible(storedVisibleLines);
 }
 
-void editorCopy() {
+bool editorHasClipboard() { return clipboardLen > 0; }
+
+// The clipboard holds only what was copied: a full-size buffer cost the X4 16 KB from boot (2026-12-09).
+bool editorCopy() {
   int lo, hi;
-  if (!editorGetSelectionRange(&lo, &hi)) return;
+  if (!editorGetSelectionRange(&lo, &hi)) return false;
   size_t n = (size_t)(hi - lo);
   if (n >= TEXT_BUFFER_SIZE) n = TEXT_BUFFER_SIZE - 1;
+  free(clipboard);
+  clipboard = (char*)editorAlloc(n + 1);
+  clipboardLen = 0;
+  if (!clipboard) return false;   // no memory: the clipboard is empty, the text is untouched
   memcpy(clipboard, textBuffer + lo, n);
   clipboard[n] = '\0';
   clipboardLen = n;
+  return true;
 }
 
 void editorCut() {
   int lo, hi;
   if (!editorGetSelectionRange(&lo, &hi)) return;
-  editorCopy();
+  if (!editorCopy()) return;   // never delete text that was not copied
   selectionAnchor = -1;
+  recordChange(lo, hi - lo, nullptr, 0, edhist::Kind::Other);
   deleteByteRange(lo, hi);  // sets cursor = lo, recalculates
 }
 
 void editorPaste() {
   if (clipboardLen == 0) return;
-  // Replace an active selection, then insert the clipboard at the caret.
-  int lo, hi;
-  if (editorGetSelectionRange(&lo, &hi)) {
-    selectionAnchor = -1;
-    deleteByteRange(lo, hi);
-  }
-  editorInsertText(clipboard);  // bounds-checked; no-op if it would overflow
+  DBG_PRINTF("[EDIT] paste %u bytes at %d of %u\n", (unsigned)clipboardLen, cursorPosition, (unsigned)textLength);
+  editorInsertText(clipboard);  // replaces an active selection; changes nothing if the result would not fit
 }
 
 bool editorFindNext(const char* query) {
@@ -530,25 +670,36 @@ bool editorFindNext(const char* query) {
   int qlen = (int)strlen(query);
   if (qlen > (int)textLength) return false;
 
-  // Search forward from the caret, then wrap to the start. Plain byte compare is
-  // UTF-8 safe: the query's bytes only match a whole character's bytes in the buffer.
+  // Search forward from the caret, then wrap to the start. A hit must start and end on a character boundary: a query
+  // that ends inside a character (a cut-short accented letter) would leave the caret mid-character, and the next key
+  // would split it.
+  auto hitAt = [&](int i) {
+    return memcmp(textBuffer + i, query, qlen) == 0 && !isUtf8ContinuationByte((unsigned char)textBuffer[i]) &&
+           (i + qlen == (int)textLength || !isUtf8ContinuationByte((unsigned char)textBuffer[i + qlen]));
+  };
   int from = cursorPosition;
   int match = -1;
   for (int i = from; i + qlen <= (int)textLength; i++) {
-    if (memcmp(textBuffer + i, query, qlen) == 0) { match = i; break; }
+    if (hitAt(i)) { match = i; break; }
   }
   if (match < 0) {
     for (int i = 0; i + qlen <= from && i + qlen <= (int)textLength; i++) {
-      if (memcmp(textBuffer + i, query, qlen) == 0) { match = i; break; }
+      if (hitAt(i)) { match = i; break; }
     }
   }
   if (match < 0) return false;
 
+  edhist::breakGroup();
   selectionAnchor = match;             // highlight the hit via the selection renderer
   cursorPosition = match + qlen;       // caret past the match so Enter finds the next
   editorRecalculateLines();
   ensureCursorVisible(storedVisibleLines);
   return true;
+}
+
+bool editorNoteFullShowing() {
+  if (noteFullAtMs && millis() - noteFullAtMs >= kNoteFullShowMs) noteFullAtMs = 0;
+  return noteFullAtMs != 0;
 }
 
 bool editorHasParagraphBreakPending() { return paragraphBreakPending; }
@@ -562,45 +713,15 @@ void editorSetCharsPerLine(int cpl) {
   editorRecalculateLines();
 }
 
-void editorSetWrapWidth(int widthPx, int fontKey, int (*advance)(uint32_t cp)) {
-  if (widthPx != wrapWidthPx || fontKey != wrapFontKey || advance != wrapAdvance) {
-    wrapWidthPx = widthPx;
-    wrapFontKey = fontKey;
-    wrapAdvance = advance;
-    lineBreaksDirty = true;
-  }
-  editorRecalculateLines();
-}
-
-bool editorReplaceBeforeCursor(bool removePrevChar, const char* text) {
-  // Typing over a selection replaces it, as editorInsertText does. (A preedit is
-  // never selected: selecting finishes the syllable first.)
-  if (editorHasSelection()) {
-    int lo, hi;
-    editorGetSelectionRange(&lo, &hi);
-    selectionAnchor = -1;
-    deleteByteRange(lo, hi);  // cursor now at lo
-    removePrevChar = false;
-  }
-  selectionAnchor = -1;
-  const size_t insertLen = text ? strlen(text) : 0;
-  int start = cursorPosition;
-  if (removePrevChar && cursorPosition > 0) start = utf8PrevPos(cursorPosition);
-  const int removed = cursorPosition - start;
-  if (textLength - removed + insertLen >= TEXT_BUFFER_SIZE) return false;
-  if (removed == 0 && insertLen == 0) return true;
-
-  memmove(textBuffer + start + insertLen, textBuffer + cursorPosition, textLength - cursorPosition);
-  if (insertLen) memcpy(textBuffer + start, text, insertLen);
-  textLength = textLength - removed + insertLen;
-  textBuffer[textLength] = '\0';
-  cursorPosition = start + (int)insertLen;
-  unsavedChanges = true;
-  lineBreaksDirty = true;
-
-  editorRecalculateLines();
-  ensureCursorVisible(storedVisibleLines);
-  return true;
+void editorSetPixelWrap(int maxPx, const uint16_t* w128, int fallback, int (*advance)(uint32_t cp), int fontKey) {
+  bool changed = maxPx != pxMax || fallback != pxFallback || advance != pxAdvance || fontKey != pxFontKey ||
+                 (w128 && memcmp(pxW, w128, sizeof(pxW)) != 0);
+  pxMax = maxPx;
+  pxFallback = fallback;
+  pxAdvance = advance;
+  pxFontKey = fontKey;
+  if (w128) memcpy(pxW, w128, sizeof(pxW));
+  if (changed) lineBreaksDirty = true;
 }
 
 void editorSetVisibleLines(int n) {
@@ -611,19 +732,13 @@ int editorGetStoredVisibleLines() {
   return storedVisibleLines;
 }
 
-int editorGetVisibleLines(int lineHeight, int textAreaHeight) {
-  if (lineHeight <= 0) return 20;
-  return textAreaHeight / lineHeight;
-}
-
 int editorGetViewportStart() { return viewportStartLine; }
 int editorGetCursorLine() { return cursorLine; }
-int editorGetCursorCol() { return cursorCol; }
-int editorGetLineCount() { return lineCount; }
+int editorGetLineCount() { return lines.count; }
 
 int editorGetLinePosition(int lineIndex) {
-  if (lineIndex < 0 || lineIndex >= lineCount) return 0;
-  return linePositions[lineIndex];
+  if (lineIndex < 0 || lineIndex >= lines.count) return 0;
+  return lines.pos[lineIndex];
 }
 
 void editorSetCurrentFile(const char* filename) {

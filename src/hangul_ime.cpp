@@ -2,8 +2,7 @@
 
 #include <cstring>
 
-// All jamo are kept as Hangul Compatibility Jamo code points (U+3131..U+3163),
-// the same characters the composer prints for a lone consonant or vowel.
+// Jamo are kept as Hangul Compatibility Jamo (U+3131..U+3163), as printed for a lone consonant or vowel.
 
 namespace {
 
@@ -141,7 +140,7 @@ void encode(uint32_t cp, char out[4]) {
     out[1] = (char)(0x80 | (cp & 0x3F));
     out[2] = '\0';
   } else {
-    // Every code point this composer emits is in the BMP below U+FFFF.
+    // Every code point this composer emits is below U+FFFF.
     out[0] = (char)(0xE0 | (cp >> 12));
     out[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
     out[2] = (char)(0x80 | (cp & 0x3F));

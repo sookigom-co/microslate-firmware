@@ -1,37 +1,179 @@
 #include "wifi_store.h"
 
-#include <Arduino.h>
-#include <SDCardManager.h>
-#include <cJSON.h>
-#include <esp_mac.h>
-#include <mbedtls/base64.h>
-
-#include <cmath>
-#include <cstdint>
 #include <cstring>
-#include <memory>
-#include <new>
 
-#include "config.h"
-#include "shared_json_file.h"
+#include "small_json.h"
 
 namespace wifi_store {
 
 namespace {
 
-constexpr char TMP_PATH[] = "/.config/wifi.json.tmp";
-// Eight entries stay under 2 KB; anything larger is not a file of ours.
-constexpr size_t MAX_FILE_BYTES = 4096;
-constexpr size_t MAC_LEN = 6;
-// Base64 of MAX_PASSWORD_BYTES bytes plus the terminator.
-constexpr size_t MAX_OBF_LEN = 4 * ((MAX_PASSWORD_BYTES + 2) / 3) + 1;
-// Deepest nesting accepted before parsing; the file itself nests 3 deep.
-constexpr int MAX_JSON_DEPTH = 4;
+// The file nests 3 deep; the rest is room for nested members a later CrossPoint may add.
+constexpr int MAX_JSON_DEPTH = small_json::Reader::MAX_DEPTH;
+// Base64 of MAX_PASSWORD_BYTES bytes is 88 characters; a longer value is taken as too long.
+constexpr size_t MAX_OBF_CHARS = 127;
+constexpr char BASE64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 enum class Decoded { Ok, Invalid, TooLong };
 
-// IEEE CRC-32 of the plaintext password, as CrossPoint stores it.
-uint32_t crc32(const char* data, size_t len) {
+int base64Value(const unsigned char c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+') return 62;
+  if (c == '/') return 63;
+  return -1;
+}
+
+// Decodes as mbedtls_base64_decode (ESP-IDF 5.5) does, which is what CrossPoint uses.
+Decoded decodeBase64(const char* in, uint8_t* out, const size_t cap, size_t& outLen) {
+  const size_t slen = strlen(in);
+  size_t n = 0;
+  unsigned equals = 0;
+  for (size_t i = 0; i < slen; i++) {
+    bool spaces = false;
+    while (i < slen && in[i] == ' ') {
+      i++;
+      spaces = true;
+    }
+    if (i == slen) break;
+    if (slen - i >= 2 && in[i] == '\r' && in[i + 1] == '\n') continue;
+    if (in[i] == '\n') continue;
+    if (spaces) return Decoded::Invalid;
+    const unsigned char c = static_cast<unsigned char>(in[i]);
+    if (c == '=') {
+      if (++equals > 2) return Decoded::Invalid;
+    } else if (equals != 0 || base64Value(c) < 0) {
+      return Decoded::Invalid;
+    }
+    n++;
+  }
+  if ((n - equals) % 4 == 1 || n % 4 != 0) return Decoded::Invalid;
+  const size_t len = n / 4 * 3 - equals;
+  if (len > cap) return Decoded::TooLong;
+
+  uint32_t x = 0;
+  unsigned digits = 0;
+  size_t o = 0;
+  for (size_t i = 0; i < slen; i++) {
+    const unsigned char c = static_cast<unsigned char>(in[i]);
+    if (c == '\r' || c == '\n' || c == ' ') continue;
+    if (c == '=') break;
+    x = (x << 6) | static_cast<uint32_t>(base64Value(c));
+    if (++digits == 4) {
+      digits = 0;
+      out[o++] = static_cast<uint8_t>(x >> 16);
+      out[o++] = static_cast<uint8_t>(x >> 8);
+      out[o++] = static_cast<uint8_t>(x);
+    }
+  }
+  if (digits == 3) {
+    out[o++] = static_cast<uint8_t>(x >> 10);
+    out[o++] = static_cast<uint8_t>(x >> 2);
+  } else if (digits == 2) {
+    out[o++] = static_cast<uint8_t>(x >> 4);
+  }
+  outLen = o;
+  return Decoded::Ok;
+}
+
+void encodeBase64(const uint8_t* in, const size_t len, char* out) {
+  size_t o = 0;
+  for (size_t i = 0; i < len; i += 3) {
+    const uint32_t b = (static_cast<uint32_t>(in[i]) << 16) | (i + 1 < len ? in[i + 1] << 8 : 0) |
+                       (i + 2 < len ? in[i + 2] : 0);
+    out[o++] = BASE64[(b >> 18) & 0x3F];
+    out[o++] = BASE64[(b >> 12) & 0x3F];
+    out[o++] = i + 1 < len ? BASE64[(b >> 6) & 0x3F] : '=';
+    out[o++] = i + 2 < len ? BASE64[b & 0x3F] : '=';
+  }
+  out[o] = '\0';
+}
+
+void xorWithMac(uint8_t* data, const size_t len, const uint8_t (&mac)[MAC_BYTES]) {
+  for (size_t i = 0; i < len; i++) data[i] ^= mac[i % MAC_BYTES];
+}
+
+// A JSON number that ArduinoJson's is<uint32_t>() accepts (an integer from 0 to 2^32 - 1).
+bool readUint32(small_json::Reader& in, uint32_t& out) {
+  if (in.peek() != small_json::Type::Number) {
+    in.skipValue();
+    return false;
+  }
+  double v = 0;
+  bool integral = false;
+  if (!in.readNumber(v, &integral) || !integral || v < 0 || v > 4294967295.0) return false;
+  out = static_cast<uint32_t>(v);
+  return true;
+}
+
+// A string member as ArduinoJson's `obj[key] | ""` gives it: "" for any other type. False when it was cut.
+bool readText(small_json::Reader& in, char* out, const size_t cap) {
+  out[0] = '\0';
+  if (in.peek() != small_json::Type::String) return in.skipValue();
+  bool cut = false;
+  return in.readString(out, cap, &cut) && !cut;
+}
+
+// One "credentials" element; false when the JSON is broken. `valid` is false for an entry to skip.
+bool readEntry(small_json::Reader& in, const uint8_t (&mac)[MAC_BYTES], Entry& out, bool& valid) {
+  valid = false;
+  if (in.peek() != small_json::Type::Object) return in.skipValue();
+  char ssid[MAX_SSID_BYTES + 1] = "";
+  char obf[MAX_OBF_CHARS + 1] = "";
+  char plain[MAX_PASSWORD_BYTES + 1] = "";
+  bool ssidFits = true, obfFits = true, plainFits = true;
+  bool hasLen = false, lenOk = true, hasCrc = false, crcOk = true;
+  uint32_t expectedLen = 0, expectedCrc = 0;
+  char key[24];
+  in.beginObject();
+  while (in.nextMember(key, sizeof(key))) {
+    if (strcmp(key, "ssid") == 0) {
+      ssidFits = readText(in, ssid, sizeof(ssid));
+    } else if (strcmp(key, "password_obf") == 0) {
+      obfFits = readText(in, obf, sizeof(obf));
+    } else if (strcmp(key, "password") == 0) {
+      plainFits = readText(in, plain, sizeof(plain));
+    } else if (strcmp(key, "password_len") == 0) {
+      hasLen = !in.readNull();
+      lenOk = !hasLen || readUint32(in, expectedLen);
+    } else if (strcmp(key, "password_crc32") == 0) {
+      hasCrc = !in.readNull();
+      crcOk = !hasCrc || readUint32(in, expectedCrc);
+    } else {
+      in.skipValue();
+    }
+  }
+  if (!in.ok()) return false;
+  if (!ssid[0] || !ssidFits || !lenOk || !crcOk || (hasLen && expectedLen > MAX_PASSWORD_BYTES)) return true;
+
+  uint8_t password[MAX_PASSWORD_BYTES];
+  size_t len = 0;
+  const Decoded decoded = !obfFits ? Decoded::TooLong
+                          : obf[0] ? decodeBase64(obf, password, sizeof(password), len)
+                                   : Decoded::Invalid;
+  if (decoded == Decoded::TooLong) return true;
+  if (decoded == Decoded::Ok) {
+    xorWithMac(password, len, mac);
+  } else {
+    if (!plainFits) return true;
+    len = strlen(plain);
+    memcpy(password, plain, len);
+  }
+  if ((hasLen && len != expectedLen) || (hasCrc && crc32(reinterpret_cast<char*>(password), len) != expectedCrc)) {
+    return true;
+  }
+  if (memchr(password, '\0', len)) return true;
+  memcpy(out.ssid, ssid, sizeof(out.ssid));
+  memcpy(out.password, password, len);
+  out.password[len] = '\0';
+  valid = true;
+  return true;
+}
+
+}  // namespace
+
+uint32_t crc32(const char* data, const size_t len) {
   uint32_t crc = 0xFFFFFFFFU;
   for (size_t i = 0; i < len; i++) {
     crc ^= static_cast<uint8_t>(data[i]);
@@ -43,180 +185,95 @@ uint32_t crc32(const char* data, size_t len) {
   return ~crc;
 }
 
-void xorWithMac(uint8_t* data, size_t len) {
-  uint8_t mac[MAC_LEN] = {0};
-  esp_efuse_mac_get_default(mac);
-  for (size_t i = 0; i < len; i++) data[i] ^= mac[i % MAC_LEN];
-}
-
-// Writes the "password_obf" value of `password` into `out` ("" for an open network).
-void obfuscate(const char* password, char* out, size_t outSize) {
-  out[0] = '\0';
-  const size_t len = strlen(password);
-  if (len == 0 || len > MAX_PASSWORD_BYTES) return;
-  uint8_t tmp[MAX_PASSWORD_BYTES];
-  memcpy(tmp, password, len);
-  xorWithMac(tmp, len);
-  size_t written = 0;
-  if (mbedtls_base64_encode(reinterpret_cast<unsigned char*>(out), outSize, &written, tmp, len) != 0) out[0] = '\0';
-}
-
-// Decodes a non-empty "password_obf" value into `out` (NUL-terminated).
-Decoded deobfuscate(const char* encoded, char* out, size_t outSize, size_t& outLen) {
-  const size_t encodedLen = strlen(encoded);
-  if (encodedLen == 0) return Decoded::Invalid;
-  size_t decodedLen = 0;
-  int ret = mbedtls_base64_decode(nullptr, 0, &decodedLen, reinterpret_cast<const unsigned char*>(encoded), encodedLen);
-  if (ret != 0 && ret != MBEDTLS_ERR_BASE64_BUFFER_TOO_SMALL) return Decoded::Invalid;
-  if (decodedLen >= outSize) return Decoded::TooLong;
-  ret = mbedtls_base64_decode(reinterpret_cast<unsigned char*>(out), outSize - 1, &decodedLen,
-                              reinterpret_cast<const unsigned char*>(encoded), encodedLen);
-  if (ret != 0) return Decoded::Invalid;
-  xorWithMac(reinterpret_cast<uint8_t*>(out), decodedLen);
-  out[decodedLen] = '\0';
-  outLen = decodedLen;
-  return Decoded::Ok;
-}
-
-void copyString(char* out, size_t outSize, const char* value) {
-  strncpy(out, value ? value : "", outSize - 1);
-  out[outSize - 1] = '\0';
-}
-
-const char* stringField(const cJSON* obj, const char* key) {
-  return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, key));
-}
-
-// A JSON number holding an unsigned integer up to `max`.
-bool readUnsigned(const cJSON* item, double max, uint32_t& out) {
-  if (!cJSON_IsNumber(item)) return false;
-  const double v = item->valuedouble;
-  if (v < 0 || v > max || std::floor(v) != v) return false;
-  out = static_cast<uint32_t>(v);
-  return true;
-}
-
-// One "credentials" element; false (entry dropped) where CrossPoint would drop it too.
-bool parseEntry(const cJSON* obj, Entry& out) {
-  const char* ssid = stringField(obj, "ssid");
-  if (!ssid || !ssid[0] || strlen(ssid) > MAX_SSID_BYTES) return false;
-
-  const char* obf = stringField(obj, "password_obf");
-  size_t len = 0;
-  const Decoded decoded = obf ? deobfuscate(obf, out.password, sizeof(out.password), len) : Decoded::Invalid;
-  if (decoded == Decoded::TooLong) return false;
-  if (decoded == Decoded::Invalid) {
-    // Like CrossPoint, fall back to a plaintext "password" (hand-made files).
-    const char* plain = stringField(obj, "password");
-    if (plain && strlen(plain) > MAX_PASSWORD_BYTES) return false;
-    copyString(out.password, sizeof(out.password), plain);
-    len = strlen(out.password);
-  }
-
-  const cJSON* lenItem = cJSON_GetObjectItemCaseSensitive(obj, "password_len");
-  uint32_t expected = 0;
-  if (lenItem && (!readUnsigned(lenItem, MAX_PASSWORD_BYTES, expected) || expected != len)) return false;
-  const cJSON* crcItem = cJSON_GetObjectItemCaseSensitive(obj, "password_crc32");
-  if (crcItem && (!readUnsigned(crcItem, UINT32_MAX, expected) || expected != crc32(out.password, len))) return false;
-  // A wrong MAC can decode to a NUL byte, which the C string cannot hold.
-  if (strlen(out.password) != len) return false;
-
-  copyString(out.ssid, sizeof(out.ssid), ssid);
-  return true;
-}
-
-// Loads a complete .tmp left by an interrupted save and renames it into place.
-LoadResult recoverTmp(char* buf, size_t cap, cJSON*& root) {
-  const LoadResult read = shared_json_file::read(TMP_PATH, buf, cap);
-  if (read != LoadResult::Loaded) return read;
-  // An unparsable .tmp counts as missing; the next save overwrites it.
-  root = shared_json_file::parseObject(buf, MAX_JSON_DEPTH);
-  if (!root) return LoadResult::Missing;
-  // Deletes the empty wifi.json, then renames the .tmp into place.
-  if (SdMan.exists(PATH) && !SdMan.remove(PATH)) {
-    DBG_PRINTLN("[WIFI] empty wifi.json remove failed");
-  } else if (!SdMan.rename(TMP_PATH, PATH)) {
-    DBG_PRINTLN("[WIFI] wifi.json.tmp rename failed");
-  }
-  return LoadResult::Loaded;
-}
-
-// The whole document, or nullptr when an allocation failed.
-cJSON* buildDocument(const List& list) {
-  cJSON* root = cJSON_CreateObject();
-  if (!root) return nullptr;
-  cJSON* arr = nullptr;
-  bool ok = cJSON_AddStringToObject(root, "lastConnectedSsid", list.lastConnected) != nullptr &&
-            (arr = cJSON_AddArrayToObject(root, "credentials")) != nullptr;
-  char obf[MAX_OBF_LEN];
-  for (int i = 0; ok && i < list.count; i++) {
-    const Entry& e = list.entries[i];
-    const size_t len = strlen(e.password);
-    cJSON* obj = cJSON_CreateObject();
-    if (!obj) {
-      ok = false;
-      break;
+bool fromJson(const char* text, const uint8_t (&mac)[MAC_BYTES], List& list) {
+  list = List{};
+  small_json::Reader in(text, MAX_JSON_DEPTH);
+  char key[24];
+  if (!in.beginObject()) return false;
+  while (in.nextMember(key, sizeof(key))) {
+    if (strcmp(key, "lastConnectedSsid") == 0) {
+      if (!readText(in, list.lastConnected, sizeof(list.lastConnected))) list.lastConnected[0] = '\0';
+      continue;
     }
-    cJSON_AddItemToArray(arr, obj);
-    obfuscate(e.password, obf, sizeof(obf));
-    ok = cJSON_AddStringToObject(obj, "ssid", e.ssid) != nullptr &&
-         cJSON_AddStringToObject(obj, "password_obf", obf) != nullptr &&
-         cJSON_AddNumberToObject(obj, "password_len", static_cast<double>(len)) != nullptr &&
-         cJSON_AddNumberToObject(obj, "password_crc32", static_cast<double>(crc32(e.password, len))) != nullptr;
-  }
-  if (!ok) {
-    cJSON_Delete(root);
-    return nullptr;
-  }
-  return root;
-}
-
-}  // namespace
-
-LoadResult load(List& list) {
-  list.count = 0;
-  list.lastConnected[0] = '\0';
-  std::unique_ptr<char[]> buf(new (std::nothrow) char[MAX_FILE_BYTES]);
-  if (!buf) return LoadResult::Error;
-  const LoadResult read = shared_json_file::read(PATH, buf.get(), MAX_FILE_BYTES);
-  if (read == LoadResult::Error) return read;
-  cJSON* root = nullptr;
-  if (read == LoadResult::Missing || !buf[0]) {
-    const LoadResult recovered = recoverTmp(buf.get(), MAX_FILE_BYTES, root);
-    if (recovered != LoadResult::Loaded) return recovered;
-  } else {
-    root = shared_json_file::parseObject(buf.get(), MAX_JSON_DEPTH);
-    if (!root) {
-      DBG_PRINTLN("[WIFI] wifi.json is not a JSON object");
-      return LoadResult::Error;
+    if (strcmp(key, "credentials") != 0 || in.peek() != small_json::Type::Array) {
+      if (strcmp(key, "credentials") == 0) list.count = 0;
+      in.skipValue();
+      continue;
+    }
+    // ArduinoJson keeps the last of repeated keys.
+    list.count = 0;
+    in.beginArray();
+    while (in.nextElement()) {
+      Entry e;
+      bool valid = false;
+      if (!readEntry(in, mac, e, valid)) break;
+      if (valid && list.count < MAX_NETWORKS && find(list, e.ssid) < 0) list.entries[list.count++] = e;
     }
   }
-  buf.reset();
-  copyString(list.lastConnected, sizeof(list.lastConnected), stringField(root, "lastConnectedSsid"));
-  const cJSON* entry = nullptr;
-  cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(root, "credentials")) {
-    if (list.count >= MAX_NETWORKS) break;
-    if (parseEntry(entry, list.entries[list.count])) list.count++;
-  }
-  cJSON_Delete(root);
-  return LoadResult::Loaded;
-}
-
-bool save(const List& list) {
-  cJSON* root = buildDocument(list);
-  if (!root) {
-    DBG_PRINTLN("[WIFI] out of memory building wifi.json");
+  if (!in.finish()) {
+    list = List{};
     return false;
   }
-  char* text = cJSON_PrintUnformatted(root);
-  cJSON_Delete(root);
-  if (!text) return false;
-  const bool ok = shared_json_file::writeReplacing(PATH, TMP_PATH, text);
-  cJSON_free(text);
-  if (!ok) {
-    DBG_PRINTLN("[WIFI] wifi.json write failed");
+  return true;
+}
+
+size_t toJson(const List& list, const uint8_t (&mac)[MAC_BYTES], char* out, const size_t cap) {
+  size_t n = small_json::appendf(out, cap, 0, "{\"lastConnectedSsid\":");
+  if (n) n = small_json::appendString(out, cap, n, list.lastConnected);
+  if (n) n = small_json::appendf(out, cap, n, ",\"credentials\":[");
+  for (int i = 0; n && i < list.count && i < MAX_NETWORKS; i++) {
+    const Entry& e = list.entries[i];
+    const size_t len = strnlen(e.password, MAX_PASSWORD_BYTES);
+    uint8_t bytes[MAX_PASSWORD_BYTES];
+    memcpy(bytes, e.password, len);
+    xorWithMac(bytes, len, mac);
+    char obf[4 * ((MAX_PASSWORD_BYTES + 2) / 3) + 1];
+    encodeBase64(bytes, len, obf);
+    n = small_json::appendf(out, cap, n, "%s{\"ssid\":", i ? "," : "");
+    if (n) n = small_json::appendString(out, cap, n, e.ssid);
+    if (n) n = small_json::appendf(out, cap, n, ",\"password_obf\":\"%s\",\"password_len\":%u,\"password_crc32\":%lu}",
+                                   obf, static_cast<unsigned>(len),
+                                   static_cast<unsigned long>(crc32(e.password, len)));
   }
-  return ok;
+  if (n) n = small_json::appendf(out, cap, n, "]}");
+  return n;
+}
+
+Copy classify(const shared_json_file::ReadResult read, const char* text, const bool parsed) {
+  switch (read) {
+    case shared_json_file::ReadResult::Missing:
+      return Copy::Missing;
+    case shared_json_file::ReadResult::Error:
+      return Copy::Error;
+    case shared_json_file::ReadResult::Loaded:
+      break;
+  }
+  if (!text[0]) return Copy::Empty;
+  return parsed ? Copy::Parsed : Copy::Broken;
+}
+
+Source chooseSource(const Copy main, const Copy tmp) {
+  switch (main) {
+    case Copy::Parsed:
+      return Source::Main;
+    case Copy::Broken:
+    case Copy::Error:
+      return Source::Unreadable;
+    case Copy::Missing:
+    case Copy::Empty:
+      break;
+  }
+  switch (tmp) {
+    case Copy::Parsed:
+      return Source::Tmp;
+    case Copy::Error:
+      return Source::Unreadable;
+    case Copy::Missing:
+    case Copy::Empty:
+    case Copy::Broken:
+      break;
+  }
+  return Source::None;
 }
 
 int find(const List& list, const char* ssid) {
@@ -226,31 +283,34 @@ int find(const List& list, const char* ssid) {
   return -1;
 }
 
-bool upsert(List& list, const char* ssid, const char* password) {
+Upsert upsert(List& list, const char* ssid, const char* password) {
   if (!ssid || !ssid[0] || strlen(ssid) > MAX_SSID_BYTES || !password || strlen(password) > MAX_PASSWORD_BYTES) {
-    return false;
+    return Upsert::Invalid;
   }
-  int idx = find(list, ssid);
-  if (idx < 0) {
-    if (list.count >= MAX_NETWORKS) return false;
-    idx = list.count++;
-    copyString(list.entries[idx].ssid, sizeof(list.entries[idx].ssid), ssid);
+  int i = find(list, ssid);
+  if (i < 0) {
+    if (list.count >= MAX_NETWORKS) return Upsert::Full;
+    i = list.count++;
+    strcpy(list.entries[i].ssid, ssid);
   }
-  copyString(list.entries[idx].password, sizeof(list.entries[idx].password), password);
-  return true;
+  strcpy(list.entries[i].password, password);
+  return Upsert::Saved;
 }
 
 bool remove(List& list, const char* ssid) {
-  const int idx = find(list, ssid);
-  if (idx < 0) return false;
-  for (int i = idx; i + 1 < list.count; i++) list.entries[i] = list.entries[i + 1];
+  const int i = find(list, ssid);
+  if (i < 0) return false;
+  for (int k = i; k + 1 < list.count; k++) list.entries[k] = list.entries[k + 1];
   list.count--;
+  list.entries[list.count] = Entry{};
   if (strcmp(list.lastConnected, ssid) == 0) list.lastConnected[0] = '\0';
   return true;
 }
 
-void setLastConnected(List& list, const char* ssid) {
-  copyString(list.lastConnected, sizeof(list.lastConnected), ssid);
+bool setLastConnected(List& list, const char* ssid) {
+  if (!ssid || strlen(ssid) > MAX_SSID_BYTES || strcmp(list.lastConnected, ssid) == 0) return false;
+  strcpy(list.lastConnected, ssid);
+  return true;
 }
 
 }  // namespace wifi_store

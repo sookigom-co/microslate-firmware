@@ -1,7 +1,5 @@
 #!/bin/bash
-# Editor fonts: RIDIBatang (Latin + all 11,172 Hangul syllables), NotoSans for
-# whatever RIDIBatang lacks (Cyrillic, symbols). 1-bit to fit the app slot;
-# threshold 4 keeps the thin serif strokes the way the 2-bit fonts show in BW.
+# Builds the 1-bit RIDIBatang editor fonts (Latin and all Hangul syllables, NotoSans for the rest).
 set -e
 
 cd "$(dirname "$0")"
