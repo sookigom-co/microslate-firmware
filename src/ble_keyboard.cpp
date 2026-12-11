@@ -1066,13 +1066,12 @@ static void connectWorkerLoop(void*) {
   }
 }
 
-// 32768 bytes: Logitech has a complex service tree (keyboard + media + battery reports
-// + many descriptors). NimBLE 2.x uses more per-call stack than 1.4.x — 12288 was
-// sufficient before but overflows during full service discovery on the Logitech.
-// Raised from 20480: keyboards with even heavier service trees (e.g. some split/ZMK
-// boards) still panicked during discovery at 20480.
-// The stack is static: a 32 KB heap block was not always left at boot on the X4 (2026-12-09).
-static constexpr uint32_t kConnectStackBytes = 32768;
+// Static, so no large heap block is needed at connect time.
+#if defined(CONFIG_SPIRAM)
+static constexpr uint32_t kConnectStackBytes = 32768;   // 20480 overflowed in service discovery on some keyboards
+#else
+static constexpr uint32_t kConnectStackBytes = 18432;   // X4: twice the worst call path from runConnect() in its firmware
+#endif
 static StackType_t connectStack[kConnectStackBytes / sizeof(StackType_t)];
 static StaticTask_t connectTcb;
 
