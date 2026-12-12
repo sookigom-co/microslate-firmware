@@ -983,6 +983,33 @@ static void comparePages(const char* en, const char* ko, int minIds) {
   CHECK(strstr(ko, "\xEB\xB6\x88\xEB\x9F\xAC\xEC\x98\xA4\xEB\x8A\x94") != nullptr);   // "불러오는": the copy is translated
 }
 
+// X4, one radio at a time: each line fits its box in both languages (they show in either).
+static void testRadioNotes() {
+  for (Language lang : {Language::ENGLISH, Language::KOREAN}) {
+    auto w = [&](Font f, bool bold, StrId id) { return textWidth(f, bold, trIn(lang, id)); };
+    // The header note sits left of the battery (drawHeaderNote): the Wi-Fi screens' titles stay whole beside it, and
+    // the main menu's keyboard status line (sw - 19) holds it too.
+    for (StrId note : {StrId::KB_OFF_WIFI, StrId::WIFI_LOW_MEMORY, StrId::WIFI_KB_BUSY}) {
+      for (StrId title : {StrId::SYNC, StrId::ADD_WIFI, StrId::TRANSFER, StrId::ADD_A_PICTURE, StrId::SET_FW_UPDATE}) {
+        const int room = P - 90 - (w(SMALL, false, note) + 12);
+        if (w(SMALL, true, title) > room) printf("  header: %s beside %s\n", kIds[(int)title], kIds[(int)note]);
+        CHECK(w(SMALL, true, title) <= room);
+      }
+      CHECK(w(SMALL, false, note) <= P - 19);
+      // The Sync screen's empty network list shows the reason (LIST_FONT_L bold, sw - 40).
+      CHECK(w(UI, true, note) <= P - 40);
+    }
+    // The full-screen notices (drawCloudNotice: title LIST_FONT_L bold, lines FONT_UI, sw - 40).
+    for (StrId title : {StrId::KB_OFF_FOR_WIFI, StrId::WIFI_FAILED}) CHECK(w(UI, true, title) <= P - 40);
+    for (StrId sub : {StrId::KB_BACK_AFTER_WIFI, StrId::WIFI_FAILED_RESTART}) CHECK(w(UI, false, sub) <= P - 40);
+    // The password screen's hint line (FONT_UI, sw - 28).
+    CHECK(w(UI, false, StrId::WAITING_KEYBOARD) <= P - 28);
+    printf("radio notes (%s): KB_OFF_WIFI %d px, KB_OFF_FOR_WIFI %d px, WAITING_KEYBOARD %d px\n",
+           lang == Language::KOREAN ? "ko" : "en", w(SMALL, false, StrId::KB_OFF_WIFI), w(UI, true, StrId::KB_OFF_FOR_WIFI),
+           w(UI, false, StrId::WAITING_KEYBOARD));
+  }
+}
+
 static void testPages() {
   comparePages(kTransferPage, kTransferPageKo, 3);
   comparePages(kSleepPage, kSleepPageKo, 10);
@@ -1006,6 +1033,7 @@ int main() {
   testTabStrip();
   testPassword();
   testPages();
+  testRadioNotes();
   printf("%d strings, %d checks, %d failed\n", kCount, g_checks, g_fail);
   return g_fail ? 1 : 0;
 }

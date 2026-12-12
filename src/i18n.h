@@ -376,7 +376,16 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(NOTE_SIZE_FMT,       "It is %u KB; this device holds up to %u KB.\n", "크기 %u KB, 최대 %u KB입니다.\n") \
   X(NOTE_JUST_OVER_FMT,  "It is just over %u KB, the most this device holds.\n", "최대 크기 %u KB를 조금 넘습니다.\n") \
   X(NOTE_TOO_LARGE_SUB,  "Split it into smaller notes on a computer.\nThe file has not been changed.\n\nPress any key to go back.", "컴퓨터에서 작은 노트로 나누세요.\n파일은 바뀌지 않았습니다.\n\n아무 키나 누르면 돌아갑니다.") \
-  X(INSERT_SD_CARD,      "Insert it, then press any button.", "카드를 넣고 아무 버튼이나 누르세요.")
+  X(INSERT_SD_CARD,      "Insert it, then press any button.", "카드를 넣고 아무 버튼이나 누르세요.") \
+  /* one radio at a time (X4): the keyboard is off while Wi-Fi is on */ \
+  X(KB_OFF_WIFI,         "Keyboard off (Wi-Fi)", "키보드 꺼짐(Wi-Fi)") \
+  X(KB_OFF_FOR_WIFI,     "The keyboard turns off for Wi-Fi", "Wi-Fi를 쓰는 동안 키보드가 꺼집니다") \
+  X(KB_BACK_AFTER_WIFI,  "It reconnects when Wi-Fi is off.", "Wi-Fi를 끄면 다시 연결됩니다.") \
+  X(WIFI_LOW_MEMORY,     "Wi-Fi: low memory", "Wi-Fi: 메모리 부족") \
+  X(WIFI_KB_BUSY,        "Keyboard busy: retry", "키보드 연결 중") \
+  X(WIFI_FAILED,         "Wi-Fi did not start", "Wi-Fi를 켜지 못했습니다") \
+  X(WIFI_FAILED_RESTART, "Restarting to free its memory.", "메모리를 되찾으려고 다시 시작합니다.") \
+  X(WAITING_KEYBOARD,    "Waiting for the keyboard...", "키보드 연결을 기다리는 중...")
 
 enum class StrId : uint16_t {
 #define I18N_ENUM(id, en, ko) id,

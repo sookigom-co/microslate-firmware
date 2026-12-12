@@ -9,6 +9,7 @@
 #include "../wifi_sync.h"
 #include "device_cloud.h"
 #include "../diag/mem_diag.h"
+#include "../radio_switch.h"
 #include "dropbox.h"
 #include "google_drive.h"
 #include "onedrive.h"
@@ -478,7 +479,7 @@ void loop() {
   switch (g_phase) {
     case Phase::Idle:
       if (g_pushPending && g_signedCache && !g_screenActive && offlineWaitOver(now) &&
-          (g_pushImmediate || now - g_lastStartMs >= kMinBackgroundGapMs))
+          (g_pushImmediate || now - g_lastStartMs >= kMinBackgroundGapMs) && radio::backgroundAllowed())
         startJob(Job::Sync);
       break;
 
@@ -507,7 +508,8 @@ void loop() {
     case Phase::Linger:
       if (g_pushPending && g_signedCache && !g_screenActive && offlineWaitOver(now) &&
           (g_pushImmediate || now - g_lastStartMs >= kMinBackgroundGapMs)) { startJob(Job::Sync); break; }
-      if (now >= g_lingerEnd && !g_screenActive && !updnotice::busy()) teardown();   // a Check for updates rides on it
+      // A Check for updates rides on it. X4: no linger, the keyboard is off while Wi-Fi is on.
+      if ((radio::kExclusive || now >= g_lingerEnd) && !g_screenActive && !updnotice::busy()) teardown();
       break;
   }
 
@@ -581,6 +583,7 @@ void onNoteClosed() {
 
 void onBrowse() {
   if (!g_inited || !g_settings.autoBrowse || !g_signedCache) return;
+  if (!radio::backgroundAllowed()) return;   // X4 with a keyboard in use: no Wi-Fi for it
   if (!g_engine->busy() && g_phase != Phase::Connecting && g_phase != Phase::TimeWait) startJob(Job::Sync);
   dirty();
 }

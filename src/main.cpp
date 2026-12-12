@@ -33,6 +33,7 @@
 #include "spell/spell_service.h"
 #include "safety_probe.h"
 #include "wifi_sync.h"
+#include "radio_switch.h"
 #include "sync/cloud_service.h"
 #include "sleep/sleep_screen.h"
 #include "transfer/transfer_service.h"
@@ -343,6 +344,7 @@ void setup() {
 
   bleSetup();
   memdiag::boot("bluetooth");
+  radio::begin();
 #ifndef RELEASE_BUILD
   keepUsbSerialUp();
 #endif
@@ -411,6 +413,7 @@ void enterDeepSleep(SleepReason reason) {
   renderSleepScreen();
 
   // Get the last edit to OneDrive behind the sleep screen (bounded wait, about 30 s). Keys do nothing meanwhile.
+  if constexpr (radio::kExclusive) radio::beforeSleep();
   transfer::stop();   // hotspot and page off; the push below may then use a saved network
   cloud::flushBeforeSleep();
 
@@ -463,6 +466,21 @@ void goToMainMenu() {
     currentState = UIState::MAIN_MENU;
     screenDirty = true;
   }
+}
+
+// radio_switch.cpp: the keyboard goes off for Wi-Fi (X4). Drawn at once, before Bluetooth stops.
+void showRadioNotice(const char* text, const char* sub) {
+  drawCloudNotice(renderer, gpio, text, sub);
+  screenDirty = true;
+}
+
+// The Wi-Fi driver failed to start and kept RAM it cannot give back (radio_switch.h): only a restart frees it.
+static void restartAfterWifiFailure() {
+  if (editorHasUnsavedChanges() && editorGetCurrentFile()[0] && !sdLost()) saveCurrentFile(false);
+  drawCloudNotice(renderer, gpio, tr(StrId::WIFI_FAILED), tr(StrId::WIFI_FAILED_RESTART));
+  delay(1500);
+  radio::restarting();
+  esp_restart();
 }
 
 // Translate physical button presses to HID key codes
@@ -799,6 +817,9 @@ void loop() {
     }
   }
   lastState = currentState;
+
+  radio::loop();   // X4: Bluetooth back once Wi-Fi is off
+  if (radio::restartWanted()) restartAfterWifiFailure();
 
   // Process BLE (connection handling, scan completion detection)
   bleLoop();

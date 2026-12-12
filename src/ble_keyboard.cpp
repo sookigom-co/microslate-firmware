@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <esp_heap_caps.h>
 #include <esp_random.h>
+#include <esp_task_wdt.h>
 #include <nvs.h>
 
 static_assert(MAX_PAIRED_KEYBOARDS == bluetooth_device_list::MAX_DEVICES,
@@ -31,6 +32,7 @@ static NimBLEUUID bootKeyboardInUUID("2a22");
 
 // Module state
 static NimBLEClient* pClient = nullptr;
+static bool bleSuspended = false;   // down for Wi-Fi (X4): nothing here touches NimBLE until bleResume()
 
 // volatile: written from the BLE host task (callbacks), the connect task, and the
 // main loop. Without it the compiler can cache a stale value and miss transitions,
@@ -1076,10 +1078,16 @@ static void runConnect() {
 }
 
 // Launch the connect task (non-blocking from main loop's perspective)
+// True while the worker is inside runConnect(), even after bleLoop() gave up on a wedged task: NimBLE must not be
+// stopped under it (bleSuspend).
+static volatile bool connectWorkerRunning = false;
+
 static void connectWorkerLoop(void*) {
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    connectWorkerRunning = true;
     runConnect();
+    connectWorkerRunning = false;
     connectTaskHandle = nullptr;   // every path ends in connectTaskExit(); this is a guard
   }
 }
@@ -1360,6 +1368,7 @@ static constexpr int kTxPowerStepCount =
 static int g_txPowerIdx = 0;  // index into kTxPowerSteps; 0 => -9 dBm
 
 static void applyBleTxPower() {
+  if (bleSuspended) return;   // bleResume() applies it
   NimBLEDevice::setPower(kTxPowerSteps[g_txPowerIdx]);
 }
 
@@ -1382,11 +1391,11 @@ void cycleBleTxPower(int dir) {
 static bool bleStartFailed = false;   // the radio or the connect task did not start: no keyboard this boot
 bool bleUnavailable() { return bleStartFailed; }
 
-void bleSetup() {
+// NimBLE and its settings: at boot and again after Wi-Fi (bleResume).
+static bool bleStackStart() {
   if (!NimBLEDevice::init("MicroSlate")) {
     DBG_PRINTLN("[BLE] Could not start Bluetooth");
-    bleStartFailed = true;
-    return;
+    return false;
   }
   // Pairing as computers do it: bond, MITM, LE Secure Connections, and a display for the code (onPassKeyDisplay).
   // Some keyboards (the Microsoft Universal Foldable among them) refuse pairing without a code. Secure Connections
@@ -1401,6 +1410,19 @@ void bleSetup() {
   // Keyboard reports are taken from the GAP event stream by handle (gapEventListener).
   NimBLEDevice::setCustomGapHandler(gapEventListener);
 
+  NimBLEScan* scan = NimBLEDevice::getScan();
+  scan->setScanCallbacks(&scanCallbacks, true);
+  scan->setInterval(1349);
+  scan->setWindow(449);
+  scan->setActiveScan(true);
+  return true;
+}
+
+void bleSetup() {
+  if (!bleStackStart()) {
+    bleStartFailed = true;
+    return;
+  }
   const bool prefsOpen = prefs.begin("ble_kb", false);
 
   // TX power: restore saved level (default -9 dBm). Applied after prefs opens so
@@ -1416,12 +1438,6 @@ void bleSetup() {
   sharedListUsable = prefsOpen;
   if (sharedListUsable) syncSharedList();
   else DBG_PRINTLN("[BLE] Stored keyboards unreadable; bluetooth.json left as it is");
-
-  NimBLEScan* scan = NimBLEDevice::getScan();
-  scan->setScanCallbacks(&scanCallbacks, true);
-  scan->setInterval(1349);
-  scan->setWindow(449);
-  scan->setActiveScan(true);
 
   int pairedCount = nvs_loadCount();
 #if defined(MS_BLE_DUMP)
@@ -1451,8 +1467,79 @@ void bleFlushSharedList() {
   if (!writeSharedList()) DBG_PRINTLN("[BLE] bluetooth.json not written before sleep");
 }
 
+// Wi-Fi on the X4: the whole stack goes, so its RAM is free for the Wi-Fi driver. A connection being made is left
+// to finish (stopping it inside NimBLE can crash the next start); past `budgetMs` this gives up and Bluetooth stays.
+// The client is deleted before deinit: NimBLE only defers deleting a connected one, and the slot would leak.
+bool bleSuspend(uint32_t budgetMs) {
+  if (bleSuspended || bleStartFailed) return true;
+  const unsigned long start = millis();
+  auto waitOver = [&]() {
+    esp_task_wdt_reset();
+    vTaskDelay(pdMS_TO_TICKS(20));
+    return millis() - start >= budgetMs;
+  };
+  bleSuspended = true;   // bleLoop() starts no scan and no connection from here
+  connectToKeyboard = false;
+  bgScanStop();
+  NimBLEDevice::getScan()->stop();
+  isScanning = false;
+  continuousScanning = false;
+  while (connectTaskHandle != nullptr || connectWorkerRunning) {
+    if (pClient) pClient->cancelConnect();   // only acts while the link is being set up
+    if (waitOver()) {
+      bleSuspended = false;
+      DBG_PRINTLN("[BLE] A connection is still being made: Bluetooth stays on");
+      return false;
+    }
+  }
+  while (pClient && (pClient->isConnected() || activeConnHandle != BLE_HS_CONN_HANDLE_NONE)) {
+    if (pClient->isConnected()) pClient->disconnect();
+    if (waitOver()) {
+      bleSuspended = false;
+      DBG_PRINTLN("[BLE] The keyboard did not disconnect: Bluetooth stays on");
+      return false;
+    }
+  }
+  if (sharedListWritePending && writeSharedList()) sharedListWritePending = false;
+  if (pClient) {
+    NimBLEDevice::deleteClient(pClient);
+    pClient = nullptr;
+  }
+  if (!NimBLEDevice::deinit(true)) {
+    // The host did not stop; it is still running, so it is used as it is.
+    bleSuspended = false;
+    DBG_PRINTLN("[BLE] Bluetooth did not stop");
+    return false;
+  }
+  bleState = BLEState::DISCONNECTED;
+  activeConnHandle = BLE_HS_CONN_HANDLE_NONE;
+  clearRoutes();
+  heldModifiers = 0;
+  currentPasskey = 0;
+  bgScanning = false;
+  bgHitPending = false;
+  discoveredDevices.clear();
+  DBG_PRINTF("[BLE] Bluetooth off for Wi-Fi after %lu ms\n", (unsigned long)(millis() - start));
+  return true;
+}
+
+bool bleResume() {
+  if (!bleSuspended) return !bleStartFailed;
+  bleSuspended = false;
+  if (!bleStackStart()) {
+    bleStartFailed = true;   // the Bluetooth screen says a restart is needed
+    return false;
+  }
+  applyBleTxPower();
+  connectRetryAtMs = 0;
+  for (auto& r : retryStates) r = RetryState{};   // a connection cancelled for Wi-Fi is not a keyboard failing
+  bgScanTriedMs = 0;
+  DBG_PRINTLN("[BLE] Bluetooth back after Wi-Fi");
+  return true;
+}
+
 void bleLoop() {
-  if (bleStartFailed) return;
+  if (bleStartFailed || bleSuspended) return;
   // The list's deferred write, on the main task (SPI owner) once the connect task has exited.
   if (sharedListWritePending && connectTaskHandle == nullptr &&
       (!sharedListRetryArmed || millis() - sharedListFailedAtMs >= SHARED_LIST_RETRY_MS)) {
@@ -1553,7 +1640,7 @@ void cancelPendingConnection() {
 
 void startDeviceScan(bool keepList) {
   cancelPendingConnection();
-  if (bleStartFailed) return;
+  if (bleStartFailed || bleSuspended) return;
 
   bgScanStop();
   NimBLEDevice::getScan()->stop();
@@ -1577,7 +1664,7 @@ void startDeviceScan(bool keepList) {
 }
 
 void stopDeviceScan() {
-  NimBLEDevice::getScan()->stop();
+  if (!bleSuspended) NimBLEDevice::getScan()->stop();
   isScanning = false;
   continuousScanning = false;
   bgScanning = false;
@@ -1645,6 +1732,7 @@ int getVisibleDeviceIndices(bool showAll, int* idxOut, int maxOut,
 }
 
 void connectToDevice(int deviceIndex) {
+  if (bleSuspended) return;
   if (deviceIndex < 0 || deviceIndex >= (int)discoveredDevices.size()) {
     DBG_PRINTLN("[BLE] Invalid device index");
     return;
@@ -1668,6 +1756,7 @@ void connectToDevice(int deviceIndex) {
 }
 
 void disconnectCurrentDevice() {
+  if (bleSuspended) return;
   if (pClient && pClient->isConnected()) {
     pClient->disconnect();
   }
@@ -1699,7 +1788,7 @@ bool pairedKeyboardNeedsRepair(int index) {
   if (index < 0 || index >= nvs_loadCount()) return false;
   if (nvs_loadNeedsRepair(index)) return true;
   std::string addr = nvs_loadAddr(index);
-  return !addr.empty() && !NimBLEDevice::isBonded(NimBLEAddress(addr, nvs_loadType(index)));
+  return !bleSuspended && !addr.empty() && !NimBLEDevice::isBonded(NimBLEAddress(addr, nvs_loadType(index)));
 }
 
 int getLastUsedKeyboardIndex() {
@@ -1710,6 +1799,7 @@ int getLastUsedKeyboardIndex() {
 }
 
 bool removePairedKeyboard(int index) {
+  if (bleSuspended) return false;   // the bond goes with it, which needs NimBLE
   int count = nvs_loadCount();
   if (index < 0 || index >= count) return false;
 
@@ -1749,6 +1839,7 @@ bool removePairedKeyboard(int index) {
 }
 
 void connectToPairedKeyboard(int index) {
+  if (bleSuspended) return;
   int count = nvs_loadCount();
   if (index < 0 || index >= count) return;
 

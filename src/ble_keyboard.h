@@ -32,6 +32,11 @@ void bleSetup();
 void bleLoop();
 void bleFlushSharedList();   // before sleep: writes a pending /.config/bluetooth.json change
 bool bleUnavailable();        // Bluetooth or its connect task did not start at boot; a restart is needed
+// The X4 runs Wi-Fi without Bluetooth (radio_switch.h). bleSuspend: keyboard off and the whole stack freed; false when
+// a connection being made did not finish within budgetMs (Bluetooth stays on). bleResume: the stack back; stored
+// keyboards reconnect as after boot.
+bool bleSuspend(uint32_t budgetMs);
+bool bleResume();
 bool isKeyboardConnected();
 bool bleConnectBusy();        // a connection was asked for or is being made (pairing code included)
 uint8_t bleHeldModifiers();   // Shift/Ctrl/Alt/Win bits held now (from the last report)

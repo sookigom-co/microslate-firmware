@@ -29,6 +29,7 @@ run i18n -Wno-bidi-chars -I src -I lib/EpdFont -I lib/Utf8 test/i18n/test_i18n.c
   lib/EpdFont/EpdFontFamily.cpp lib/Utf8/Utf8.cpp src/transfer/transfer_rules.cpp
 run hid -I lib/HidCore test/hid/test_hid_core.cpp lib/HidCore/HidCore.cpp
 run keymap -I lib/Keymap test/keymap/test_keymap.cpp lib/Keymap/Keymap.cpp
+run radio -I src test/radio/test_radio_rules.cpp
 run sleep -I src/sleep test/sleep/test_sleep.cpp src/sleep/sleep_rules.cpp src/i18n.cpp
 run spell -O1 -I src test/spell/test_spell.cpp src/spell/spell_dict.cpp
 run transfer -I src/transfer test/transfer/test_transfer.cpp src/transfer/transfer_rules.cpp

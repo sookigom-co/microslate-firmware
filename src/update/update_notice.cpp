@@ -5,6 +5,7 @@
 #include "update_rules.h"
 #include "../config.h"
 #include "../wifi_sync.h"
+#include "../radio_switch.h"
 #include "../sync/cloud_service.h"
 #include "../sync/device_cloud.h"
 
@@ -186,6 +187,7 @@ void loop() {
         why(!cloud::syncIdle() ? "waiting: a cloud sync is running" : "waiting: Transfer or Wi-Fi settings");
         return;
       }
+      if (!radio::backgroundAllowed()) { why("waiting: the keyboard is in use"); return; }
       if (!wifiQuickBegin()) { why("no saved network: no check"); setStep(Step::Done); return; }
       DBG_PRINTF("[NOTICE] joining Wi-Fi for Check for updates\n");
       setStep(Step::Joining);

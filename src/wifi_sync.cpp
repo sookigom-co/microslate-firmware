@@ -5,6 +5,7 @@
 #include "file_manager.h"
 #include "i18n.h"
 #include "input_handler.h"
+#include "radio_switch.h"
 #include "sync/cloud_service.h"
 
 #include <Arduino.h>
@@ -122,14 +123,28 @@ static void rememberLastConnected(const char* ssid) {
 // WiFi scanning
 // =========================================================================
 
+// X4: Wi-Fi did not start (radio_switch.h): the empty list says why, and Rescan tries again.
+static void showRefusal() {
+  networkCount = 0;
+  syncState = SyncState::NETWORK_LIST;
+  const char* why = radio::statusNote();
+  snprintf(statusText, sizeof(statusText), "%s", why ? why : tr(StrId::SCAN_FAILED));
+  screenDirty = true;
+}
+
 static void beginScan() {
   syncState = SyncState::SCANNING;
   snprintf(statusText, sizeof(statusText), "%s", tr(StrId::SCANNING));
   networkCount = 0;
   selectedNet = 0;
   memdiag::stage("Wi-Fi start: network list");
-  WiFi.mode(WIFI_STA);
-  WiFi.disconnect(true);
+  if constexpr (radio::kExclusive) {
+    if (!radio::wifiOn(WIFI_STA, "network list")) { showRefusal(); return; }
+    WiFi.disconnect(false);   // disconnect(true) would stop the driver this start just checked
+  } else {
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect(true);
+  }
   WiFi.scanNetworks(true);  // async scan
   screenDirty = true;
   DBG_PRINTLN("[SYNC] WiFi scan started");
@@ -230,7 +245,19 @@ static void beginConnect(const char* ssid, const char* pass) {
   snprintf(statusText, sizeof(statusText), tr(StrId::CONNECTING_TO_FMT), ssid);
   connectStartMs = millis();
 
-  WiFi.disconnect(true);
+  if constexpr (radio::kExclusive) {
+    // The password was typed with Wi-Fi off (the keyboard needs the RAM): Wi-Fi comes on again here.
+    if (!radio::wifiOn(WIFI_STA, "join")) {
+      syncState = SyncState::CONNECT_FAILED;
+      const char* why = radio::statusNote();
+      snprintf(statusText, sizeof(statusText), "%s", why ? why : tr(StrId::CONNECTION_FAILED));
+      screenDirty = true;
+      return;
+    }
+    WiFi.disconnect(false);
+  } else {
+    WiFi.disconnect(true);
+  }
   delay(50);
   WiFi.begin(ssid, pass);
   screenDirty = true;
@@ -328,6 +355,8 @@ void syncHandleKey(uint8_t keyCode, uint8_t modifiers) {
           passwordBuf[0] = '\0';
           passwordLen = 0;
           syncState = SyncState::PASSWORD_ENTRY;
+          // X4: the password is typed on the keyboard, which needs Wi-Fi off. The list stays; Enter starts Wi-Fi.
+          if constexpr (radio::kExclusive) radio::wifiOff();
           screenDirty = true;
         }
       } else if (keyCode == HID_KEY_ESCAPE) {
@@ -457,9 +486,12 @@ void wifiSetHotspot(bool on) { g_hotspotOn = on; }
 bool wifiHotspotActive() { return g_hotspotOn; }
 
 static void quickAttempt() {
-  WiFi.disconnect(true);
+  WiFi.disconnect(!radio::kExclusive);   // X4: the driver stays (it is already up and checked)
   delay(20);
-  WiFi.mode(WIFI_STA);
+  if (!radio::wifiOn(WIFI_STA, "join")) {   // X4: Wi-Fi went off meanwhile and may not start again
+    quick.state = QuickWifi::Failed;
+    return;
+  }
   WiFi.begin(quick.nets[quick.idx].ssid, quick.nets[quick.idx].password);
   quick.startMs = millis();
   DBG_PRINTF("[WIFI] quick: trying %s\n", quick.nets[quick.idx].ssid);
@@ -486,8 +518,16 @@ bool wifiQuickBegin() {
   quick.state = QuickWifi::Connecting;
   // Look first: only saved networks that are actually in range are tried (no 10 s wait on one that is not).
   memdiag::stage("Wi-Fi start: saved networks");
-  WiFi.mode(WIFI_STA);
-  WiFi.disconnect(true);
+  if constexpr (radio::kExclusive) {
+    if (!radio::wifiOn(WIFI_STA, "saved networks")) {
+      quick.state = QuickWifi::Failed;   // the caller's "no Wi-Fi"; the header says why
+      return true;
+    }
+    WiFi.disconnect(false);
+  } else {
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect(true);
+  }
   WiFi.scanNetworks(true);
   quick.scanning = true;
   quick.startMs = millis();
@@ -525,9 +565,8 @@ QuickWifi wifiQuickPoll() {
     if (quick.n <= 0) {
       DBG_PRINTF("[WIFI] quick: no saved network in range\n");
       WiFi.disconnect(true);
-      WiFi.mode(WIFI_OFF);
+      radio::wifiOff();
       quick.state = QuickWifi::Failed;
-      memdiag::wifiOff();
       return quick.state;
     }
     quick.idx = 0;
@@ -546,9 +585,8 @@ QuickWifi wifiQuickPoll() {
     DBG_PRINTF("[WIFI] quick: %s did not join in 10 s (status %d)\n", quick.nets[quick.idx].ssid, (int)WiFi.status());
     if (++quick.idx >= quick.n) {
       WiFi.disconnect(true);
-      WiFi.mode(WIFI_OFF);
+      radio::wifiOff();
       quick.state = QuickWifi::Failed;
-      memdiag::wifiOff();
     } else {
       quickAttempt();
     }
@@ -562,8 +600,7 @@ void wifiQuickEnd() {
   quick.scanning = false;
   if (syncActive) return;   // the Sync screen owns Wi-Fi while it is open
   WiFi.disconnect(true);
-  WiFi.mode(WIFI_OFF);
-  memdiag::wifiOff();
+  radio::wifiOff();
 }
 
 // =========================================================================
@@ -596,8 +633,7 @@ void wifiSyncStop() {
 
   cloud::screenClose();
   WiFi.disconnect(true);
-  WiFi.mode(WIFI_OFF);
-  memdiag::wifiOff();
+  radio::wifiOff();
 
   syncActive = false;
   saveProblem = nullptr;

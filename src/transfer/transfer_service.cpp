@@ -15,6 +15,7 @@
 #include "../settings_menu.h"
 #include "../sync/cloud_service.h"
 #include "../diag/mem_diag.h"
+#include "../radio_switch.h"
 
 #include <Arduino.h>
 #include <DNSServer.h>
@@ -318,15 +319,14 @@ void startHotspot() {
   wifiSetHotspot(true);
   WiFi.disconnect(true);
   memdiag::stage("Wi-Fi start: hotspot");
-  WiFi.mode(WIFI_AP);
+  const bool on = radio::wifiOn(WIFI_AP, "hotspot");
   const uint64_t mac = ESP.getEfuseMac();
   char ssid[24];
   snprintf(ssid, sizeof(ssid), "MicroSlate-%02X%02X", (unsigned)((mac >> 32) & 0xFF), (unsigned)((mac >> 40) & 0xFF));
   g_ssid = ssid;
-  if (!WiFi.softAP(ssid, g_pass.c_str(), 1, 0, 4)) {
+  if (!on || !WiFi.softAP(ssid, g_pass.c_str(), 1, 0, 4)) {
     DBG_PRINTLN("[XFER] hotspot did not start");
-    WiFi.mode(WIFI_OFF);
-    memdiag::wifiOff();
+    radio::wifiOff();
     wifiSetHotspot(false);   // else cloud sync and saved-network Wi-Fi stay blocked until a restart
     g_error = tr(StrId::HOTSPOT_FAILED);
     g_phase = Phase::Failed;
@@ -391,8 +391,7 @@ void stop() {
   if (g_up) g_up.close();
   if (g_hotspot) {
     WiFi.softAPdisconnect(true);
-    WiFi.mode(WIFI_OFF);
-    memdiag::wifiOff();
+    radio::wifiOff();
     wifiSetHotspot(false);
   }
   g_hotspot = false;

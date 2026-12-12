@@ -6,6 +6,7 @@
 #include "file_manager.h"
 #include "ble_keyboard.h"
 #include "wifi_sync.h"
+#include "radio_switch.h"
 #include "sync/cloud_service.h"
 #include "qr/qrcodegen.h"
 #include "editor_prof.h"
@@ -227,6 +228,7 @@ static void drawBleStatus(GfxRenderer& renderer, int x, int y) {
     case BLEState::CONNECTING:   status = tr(StrId::CONNECTING); break;
     case BLEState::DISCONNECTED: status = tr(StrId::KB_DISCONNECTED); break;
   }
+  if (const char* note = radio::statusNote()) status = note;   // X4: the keyboard is off for Wi-Fi
   drawClippedText(renderer, FONT_SMALL, x, y, status, 0, !darkMode);
 }
 
@@ -266,17 +268,29 @@ static constexpr int LIST_FONT_B    = CLASSIC ? FONT_UI : FONT_BODY;
 static int barTopY(GfxRenderer& r) { return r.getScreenHeight() - BAR_H - BAR_MARGIN; }
 
 // Title on the left, battery on the right, a heavy rule underneath.
+// X4: while Wi-Fi is on the header says the keyboard is off, left of the battery.
+static constexpr int HDR_NOTE_RIGHT = 70;   // from the right edge: clear of "100%"
+
+static int drawHeaderNote(GfxRenderer& r, int y, bool tc) {
+  const char* note = radio::statusNote();
+  if (!note) return 0;
+  drawRightText(r, FONT_SMALL, r.getScreenWidth() - HDR_NOTE_RIGHT, y, note, tc);
+  return r.getTextWidth(FONT_SMALL, note) + 12;
+}
+
 static void drawScreenHeader(GfxRenderer& r, HalGPIO& gpio, const char* title, bool tc) {
   const int sw = r.getScreenWidth();
   if (CLASSIC) {
-    drawClippedText(r, FONT_SMALL, 10, 5, title, sw - 90, tc, EpdFontFamily::BOLD);
+    const int noteW = drawHeaderNote(r, 5, tc);
+    drawClippedText(r, FONT_SMALL, 10, 5, title, sw - 90 - noteW, tc, EpdFontFamily::BOLD);
     drawBattery(r, gpio, 5);
     clippedLine(r, 5, HDR_H - 4, sw - 5, HDR_H - 4, tc);
     return;
   }
   const int lh = r.getLineHeight(FONT_LARGE);
   const int ty = (HDR_H - 6 - lh) / 2;
-  drawClippedText(r, FONT_LARGE, 12, ty < 2 ? 2 : ty, title, sw - 110, tc, EpdFontFamily::BOLD);
+  const int noteW = drawHeaderNote(r, (HDR_H - 6 - r.getLineHeight(FONT_SMALL)) / 2, tc);
+  drawClippedText(r, FONT_LARGE, 12, ty < 2 ? 2 : ty, title, sw - 110 - noteW, tc, EpdFontFamily::BOLD);
   drawBattery(r, gpio, (HDR_H - 6 - r.getLineHeight(FONT_SMALL)) / 2);
   clippedFillRect(r, 8, HDR_H - 4, sw - 16, 2, tc);
 }
@@ -2367,7 +2381,10 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
       const int cursorX = 22 + renderer.getTextAdvanceX(LIST_FONT_B, dots);
       if (cursorX + cursorW < sw - 14) renderer.fillRect(cursorX, boxY + 12, cursorW, lhB, tc);
 
-      drawClippedText(renderer, FONT_UI, 14, boxY + boxH + 14, tr(StrId::TYPE_PASSWORD), sw - 28, tc);
+      // X4: Wi-Fi is off while the password is typed; the keyboard comes back first.
+      const bool waiting = radio::kExclusive && !isKeyboardConnected();
+      drawClippedText(renderer, FONT_UI, 14, boxY + boxH + 14, tr(waiting ? StrId::WAITING_KEYBOARD : StrId::TYPE_PASSWORD),
+                      sw - 28, tc);
       bar[0].label = "Cancel";
       bar[1] = {"Connect", true};
       break;
