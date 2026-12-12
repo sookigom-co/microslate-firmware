@@ -282,6 +282,17 @@ static void processKeyboardReport(int slot, uint16_t handle, const uint8_t* pDat
 // before the client's own handler, for every GAP event; only notifications on the
 // connected keyboard's input handles are used. The return value is ignored by NimBLE.
 static int gapEventListener(ble_gap_event* event, void* arg) {
+#ifndef RELEASE_BUILD
+  if (event->type == BLE_GAP_EVENT_CONN_UPDATE || (event->type == BLE_GAP_EVENT_CONNECT && event->connect.status == 0)) {
+    const bool update = event->type == BLE_GAP_EVENT_CONN_UPDATE;
+    ble_gap_conn_desc desc;
+    if (ble_gap_conn_find(update ? event->conn_update.conn_handle : event->connect.conn_handle, &desc) == 0) {
+      keydiag::connParams(update ? event->conn_update.status : -1, desc.conn_itvl, desc.conn_latency,
+                          desc.supervision_timeout);
+    }
+    return 0;
+  }
+#endif
   if (event->type != BLE_GAP_EVENT_NOTIFY_RX) return 0;
   if (event->notify_rx.conn_handle != activeConnHandle) return 0;
   const uint16_t handle = event->notify_rx.attr_handle;
@@ -291,6 +302,9 @@ static int gapEventListener(ble_gap_event* event, void* arg) {
     if (inputHandles[i] == handle) { slot = i; break; }
   }
   if (slot < 0) return 0;
+#ifndef RELEASE_BUILD
+  keydiag::notifyRx();
+#endif
   uint8_t buf[64];
   uint16_t len = OS_MBUF_PKTLEN(event->notify_rx.om);
   if (len > sizeof(buf)) len = sizeof(buf);

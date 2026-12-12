@@ -228,6 +228,7 @@ void enqueueKeyEvent(uint8_t keyCode, uint8_t modifiers, bool pressed) {
     inputQueue[queueHead].pressed = pressed;
 #ifndef RELEASE_BUILD
     queuedAtMs[queueHead] = (uint16_t)millis();
+    if (pressed) keydiag::keyQueued();
 #endif
     queueHead = (queueHead + 1) % INPUT_QUEUE_SIZE;
     if (queueHead == queueTail) queueFull = true;
@@ -1547,6 +1548,9 @@ int processAllInput() {
     KeyEvent event = dequeueKeyEvent();
     keyRepeat.onEvent(event.keyCode, event.modifiers, event.pressed, millis());
     if (event.pressed) keyRepeatState = currentState;
+#ifndef RELEASE_BUILD
+    if (event.pressed) keydiag::keyDispatched();
+#endif
     dispatchEvent(event);
     // An accent key waits for the next key and never repeats; nor does a Hangul switch key.
     if (event.pressed && (keyboardLayoutDeadPending() || g_stopRepeat)) keyRepeat.cancel();

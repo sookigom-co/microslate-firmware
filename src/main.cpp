@@ -911,6 +911,9 @@ void loop() {
                     && (now - lastAutoSaveMs) > AUTO_SAVE_PARA_MIN_MS;
     static unsigned long lastFailMs = 0;
     const bool retryWait = lastFailMs && now - lastFailMs < AUTO_SAVE_RETRY_MS;
+#ifndef RELEASE_BUILD
+    const unsigned long saveStartMs = millis();
+#endif
     if ((idleTrigger || capTrigger || paraTrigger) && !retryWait) {
       if (saveCurrentFile(false)) {  // Skip refreshFileList — file list unchanged by content update
         lastAutoSaveMs = now;
@@ -921,6 +924,9 @@ void loop() {
         lastFailMs = now | 1;
       }
     }
+#ifndef RELEASE_BUILD
+    keydiag::phaseTime(keydiag::Phase::Save, millis() - saveStartMs);
+#endif
   }
 
   if (currentState == UIState::TEXT_EDITOR) cloud::editorTick(millis() - lastInputTime, editorHasUnsavedChanges());
@@ -936,12 +942,27 @@ void loop() {
 
   // Poll display refresh — non-blocking check of BUSY pin
   if (renderer.isRefreshing()) {
+#ifndef RELEASE_BUILD
+    const unsigned long pollStartMs = millis();
+#endif
     renderer.pollRefresh();
+#ifndef RELEASE_BUILD
+    keydiag::phaseTime(keydiag::Phase::Poll, millis() - pollStartMs);
+    keydiag::setScreenBusy(renderer.isRefreshing());
+#endif
   }
 
   // Don't start a new screen update while display is still refreshing
   if (screenDirty && !renderer.isRefreshing()) {
+#ifndef RELEASE_BUILD
+    const unsigned long screenStartMs = millis();
+    keydiag::setScreenBusy(true);
+#endif
     updateScreen();
+#ifndef RELEASE_BUILD
+    keydiag::setScreenBusy(renderer.isRefreshing());
+    keydiag::phaseTime(keydiag::Phase::Screen, millis() - screenStartMs);
+#endif
   }
 
   inputHangulSettle(false);

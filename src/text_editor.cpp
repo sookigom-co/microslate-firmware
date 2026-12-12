@@ -2,6 +2,7 @@
 #include "editor_layout.h"
 #include "edit_history.h"
 #include "editor_prof.h"
+#include "diag/key_diag.h"
 #include <Arduino.h>
 #include <cstring>
 #include <algorithm>
@@ -168,10 +169,16 @@ static bool isOneChar(const char* text, size_t len) {
 
 // Undo and redo: replace text[at, at + oldLen) by newLen bytes, with no history of its own.
 static void replaceRaw(int at, int oldLen, const char* text, int newLen) {
+#ifndef RELEASE_BUILD
+  const int removedChars = utf8CountChars(at, at + oldLen);
+#endif
   memmove(textBuffer + at + newLen, textBuffer + at + oldLen, textLength - at - oldLen);
   if (newLen > 0) memcpy(textBuffer + at, text, (size_t)newLen);
   textLength = textLength - oldLen + newLen;
   textBuffer[textLength] = '\0';
+#ifndef RELEASE_BUILD
+  keydiag::edited(utf8CountChars(at, at + newLen), removedChars);
+#endif
   textChanged(at, oldLen, newLen);
 }
 
@@ -193,6 +200,9 @@ bool editorRedo() { return applyHistory(edhist::redo); }
 static void deleteByteRange(int start, int end) {
   if (start < 0 || end <= start || start >= (int)textLength) return;
   end = std::min(end, (int)textLength);
+#ifndef RELEASE_BUILD
+  keydiag::edited(0, utf8CountChars(start, end));
+#endif
 
   memmove(textBuffer + start, textBuffer + end, textLength - end);
   textLength -= (end - start);
@@ -360,6 +370,9 @@ void editorInsertText(const char* text) {
   cursorPosition += insertLen;
   textLength += insertLen;
   textBuffer[textLength] = '\0';
+#ifndef RELEASE_BUILD
+  keydiag::edited(utf8CountChars(at, at + (int)insertLen), 0);
+#endif
   textChanged(at, 0, (int)insertLen);
 
   editorRecalculateLines();
@@ -384,12 +397,18 @@ bool editorReplaceBeforeCursor(bool removePrevChar, const char* text) {
   if (hi == lo && insertLen == 0) return true;
   if (replacing) recordChange(lo, hi - lo, text, (int)insertLen, edhist::Kind::Other);
   else edhist::recordCompose(lo, textBuffer + lo, hi - lo, text, (int)insertLen, cursorPosition);
+#ifndef RELEASE_BUILD
+  const int removedChars = utf8CountChars(lo, hi);
+#endif
 
   memmove(textBuffer + lo + insertLen, textBuffer + hi, textLength - hi);
   if (insertLen) memcpy(textBuffer + lo, text, insertLen);
   textLength = textLength - (hi - lo) + insertLen;
   textBuffer[textLength] = '\0';
   cursorPosition = lo + (int)insertLen;
+#ifndef RELEASE_BUILD
+  keydiag::edited(utf8CountChars(lo, lo + (int)insertLen), removedChars);
+#endif
   textChanged(lo, hi - lo, (int)insertLen);
 
   editorRecalculateLines();
