@@ -8,6 +8,8 @@
 #include <XteinkDetect.h>
 #include <esp_sleep.h>
 
+#include <atomic>
+
 // Global HalGPIO instance
 HalGPIO gpio;
 
@@ -145,7 +147,27 @@ void HalGPIO::begin() {
   inputMgr.begin();
 }
 
+namespace {
+std::atomic<uint8_t> s_adcUsers{0};
+}
+
+HalGPIO::AdcUse::AdcUse() { s_adcUsers.fetch_add(1); }
+
+HalGPIO::AdcUse::~AdcUse() { s_adcUsers.fetch_sub(1); }
+
+bool HalGPIO::readButtonsNow(uint8_t& mask) {
+  if (BoardConfig::ACTIVE.inputStyle != BoardConfig::InputStyle::XteinkAdcLadder || s_adcUsers.load() != 0) return false;
+  InputManager::ButtonAdcSample g1{}, g2{};
+  inputMgr.readButtonAdc(g1, g2);
+  mask = 0;
+  if (g1.button >= 0) mask |= static_cast<uint8_t>(1u << g1.button);
+  if (g2.button >= 0) mask |= static_cast<uint8_t>(1u << g2.button);
+  if (inputMgr.isPowerButtonPhysicallyPressed()) mask |= static_cast<uint8_t>(1u << BTN_POWER);
+  return true;
+}
+
 void HalGPIO::update() {
+  AdcUse adc;
   inputMgr.update();
   const bool connected = isUsbConnected();
   usbStateChanged = (connected != lastUsbConnected);
@@ -166,6 +188,7 @@ bool HalGPIO::wasAnyReleased() const { return inputMgr.wasAnyReleased(); }
 
 bool HalGPIO::rawInputActive() {
   if (inputMgr.isPowerButtonPhysicallyPressed()) return true;
+  AdcUse adc;
   InputManager::ButtonAdcSample g1{}, g2{};
   inputMgr.readButtonAdc(g1, g2);
   // The Xteink ladder idles at the ADC full-scale rail (~4095); every button band sits below 3900.

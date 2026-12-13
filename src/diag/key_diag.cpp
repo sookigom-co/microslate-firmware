@@ -8,6 +8,8 @@
 
 #include <cstring>
 
+#include "../button_sampler.h"
+
 namespace keydiag {
 namespace {
 
@@ -26,6 +28,7 @@ volatile bool g_screenBusy = false;
 uint32_t g_dispatched = 0;
 uint32_t g_inserted = 0;
 uint32_t g_removed = 0;
+uint32_t g_buttons = 0;
 
 // Maxima of the current 30 s window, written and reset by the loop task only.
 uint32_t g_loopMaxMs = 0;
@@ -117,6 +120,8 @@ void phaseTime(Phase p, uint32_t ms) {
   g_passPhaseMs += ms;
 }
 
+void buttonsPressed(int n) { g_buttons += n; }
+
 void connParams(int status, uint16_t itvl, uint16_t latency, uint16_t timeout) {
   noInterrupts();
   g_connAtMs = millis();
@@ -137,10 +142,11 @@ void tick() {
   char line[224];
   int n = snprintf(line, sizeof(line),
                    "[KEYDIAG] up=%lus drop=%lu disc=%lu reason=0x%X loop_max=%lums queue_max=%lums alloc_fail=%lu "
-                   "ble_alloc_fail=%lu\n",
+                   "ble_alloc_fail=%lu btn=%lu btn_late=%lu btn_lost=%lu\n",
                    now / 1000, (unsigned long)g_dropped, (unsigned long)g_disconnects, (unsigned)g_lastReason,
                    (unsigned long)g_loopMaxMs, (unsigned long)g_queueMaxMs, (unsigned long)g_allocFails,
-                   (unsigned long)g_bleAllocFails);
+                   (unsigned long)g_bleAllocFails, (unsigned long)g_buttons, (unsigned long)btnsample::latched(),
+                   (unsigned long)btnsample::lost());
   writeLine(line, n, sizeof(line));
   n = snprintf(line, sizeof(line),
                "[KEYPATH] up=%lus rx=%lu kq=%lu kq_busy=%lu kd=%lu ins=%lu del=%lu screen_max=%lums poll_max=%lums "

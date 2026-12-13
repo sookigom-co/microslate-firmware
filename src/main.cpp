@@ -47,6 +47,7 @@
 #include "ui_prefs.h"
 #include "diag/mem_diag.h"
 #include "diag/key_diag.h"
+#include "button_sampler.h"
 #if (defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO) || (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC)
 #include <XteinkDetect.h>
 #endif
@@ -318,6 +319,7 @@ void setup() {
   memdiag::boot("display");
   light::begin();
   refresh::begin();
+  btnsample::begin();
 
   renderer.setFadingFix(true);  // Power down display analog circuits after each refresh — reduces idle drain
   rendererSetup(renderer);
@@ -503,15 +505,32 @@ static void processPhysicalButtons() {
 
   // Use isPressed() — persistent debounced state.  With one-shot scanning
   // (radio quiet during navigation), InputManager debounce works reliably.
-  bool btnUp      = gpio.isPressed(HalGPIO::BTN_UP);
-  bool btnDown    = gpio.isPressed(HalGPIO::BTN_DOWN);
-  bool btnLeft    = gpio.isPressed(HalGPIO::BTN_LEFT);
-  bool btnRight   = gpio.isPressed(HalGPIO::BTN_RIGHT);
+  // Xteink ladder: the button sampler's state, which keeps presses made while the loop was blocked drawing.
+  const bool sampled = btnsample::active();
+  const uint8_t sampledHeld = sampled ? btnsample::poll() : 0;
+  const auto held = [sampled, sampledHeld](uint8_t b) {
+    return sampled ? (sampledHeld & (1u << b)) != 0 : gpio.isPressed(b);
+  };
+  bool btnUp      = held(HalGPIO::BTN_UP);
+  bool btnDown    = held(HalGPIO::BTN_DOWN);
+  bool btnLeft    = held(HalGPIO::BTN_LEFT);
+  bool btnRight   = held(HalGPIO::BTN_RIGHT);
   // Boards with one shared confirm/power key (E1001, Sticky) report a click as a one-tick press event,
   // not a held state, so accept either.
-  bool btnConfirm = gpio.isPressed(HalGPIO::BTN_CONFIRM) || gpio.wasPressed(HalGPIO::BTN_CONFIRM);
+  bool btnConfirm = held(HalGPIO::BTN_CONFIRM) || (!sampled && gpio.wasPressed(HalGPIO::BTN_CONFIRM));
   // The X4 Pro has no Back button: its touch Home key below the screen is Back.
-  bool btnBack    = gpio.isPressed(HalGPIO::BTN_BACK) || (gpio.hasHomeKey() && gpio.wasHomeKeyPressed());
+  bool btnBack    = held(HalGPIO::BTN_BACK) || (gpio.hasHomeKey() && gpio.wasHomeKeyPressed());
+#ifndef RELEASE_BUILD
+  {
+    static uint8_t lastHeld = 0;
+    uint8_t nowHeld = 0;
+    for (uint8_t b = HalGPIO::BTN_BACK; b <= HalGPIO::BTN_POWER; ++b) {
+      if (held(b)) nowHeld |= static_cast<uint8_t>(1u << b);
+    }
+    keydiag::buttonsPressed(__builtin_popcount(nowHeld & ~lastHeld));
+    lastHeld = nowHeld;
+  }
+#endif
 
   // Follow the screen orientation: with the picture upside down (PortraitInverted)
   // or in LandscapeClockwise the physical Up/Down side buttons and the Left/Right
@@ -557,7 +576,7 @@ static void processPhysicalButtons() {
   static unsigned long powerPressStart = 0;
   static bool sleepTriggered = false;
 
-  bool btnPower = gpio.isPressed(HalGPIO::BTN_POWER);
+  bool btnPower = held(HalGPIO::BTN_POWER);
 
   if (btnPower && !powerHeld) {
     // Button just pressed
@@ -966,6 +985,7 @@ void loop() {
 #ifndef RELEASE_BUILD
     const unsigned long pollStartMs = millis();
 #endif
+    btnsample::Busy busy;
     renderer.pollRefresh();
 #ifndef RELEASE_BUILD
     keydiag::phaseTime(keydiag::Phase::Poll, millis() - pollStartMs);
@@ -979,6 +999,7 @@ void loop() {
     const unsigned long screenStartMs = millis();
     keydiag::setScreenBusy(true);
 #endif
+    btnsample::Busy busy;
     updateScreen();
 #ifndef RELEASE_BUILD
     keydiag::setScreenBusy(renderer.isRefreshing());

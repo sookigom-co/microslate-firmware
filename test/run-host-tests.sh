@@ -16,6 +16,7 @@ run() {   # name, then the compiler arguments
   "$out/$name"
 }
 
+run button -I src test/button/test_button_latch.cpp src/button_latch.cpp
 run bluetooth -I src test/bluetooth/test_bluetooth_device_list.cpp src/bluetooth_device_list.cpp src/small_json.cpp
 run editor_layout -O1 -I src test/editor/test_layout.cpp src/editor_layout.cpp
 run editor_history -O1 -I src test/editor/test_history.cpp src/edit_history.cpp src/hangul_ime.cpp

@@ -22,6 +22,7 @@ inline void edited(uint32_t, uint32_t) {}
 inline void setScreenBusy(bool) {}
 inline void phaseTime(Phase, uint32_t) {}
 inline void connParams(int, uint16_t, uint16_t, uint16_t) {}
+inline void buttonsPressed(int) {}
 #else
 void queueDropped();               // a key event lost because the input queue was full
 void queueLatency(uint32_t ms);    // time from enqueue to dequeue of one key event
@@ -36,6 +37,7 @@ void edited(uint32_t inserted, uint32_t removed);   // code points into and out 
 void setScreenBusy(bool busy);     // the loop task is drawing or refreshing the screen
 void phaseTime(Phase p, uint32_t ms);               // one timed part of the current loop pass
 void connParams(int status, uint16_t itvl, uint16_t latency, uint16_t timeout);   // BLE host task; itvl 1.25 ms, timeout 10 ms units
+void buttonsPressed(int n);        // built-in button press edges the loop acted on, caught taps included
 #endif
 
 }  // namespace keydiag

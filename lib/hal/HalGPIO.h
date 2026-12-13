@@ -82,6 +82,16 @@ class HalGPIO {
   // hardware (ADC ladder off its idle rail, or the power GPIO asserted), without
   // going through the debounced state. Cheap enough to call every few ms.
   bool rawInputActive();
+  // Xteink ladder: the BTN_* mask held now, for a sampler task; false off the ladder or while the loop reads the ADC.
+  bool readButtonsNow(uint8_t& mask);
+  // Held around loop-task ADC reads: a read that loses the ADC lock returns 0, which the ladder decodes as Right.
+  class AdcUse {
+   public:
+    AdcUse();
+    ~AdcUse();
+    AdcUse(const AdcUse&) = delete;
+    AdcUse& operator=(const AdcUse&) = delete;
+  };
   bool hasTouch() const;
   // Capacitive Home key reported by the touch controller (X4 Pro). The tap
   // event fires on release and excludes a long hold.
