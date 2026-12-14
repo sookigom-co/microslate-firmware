@@ -1039,7 +1039,8 @@ const ScreenModel& screenModel() {
   else snprintf(autoLabel, sizeof(autoLabel), "Auto: on");
   m.bar[2] = autoLabel;
   m.bar[3] = several ? "Switch cloud" : "Sign out";
-  if (kClassicUi) line("%s", tr(several ? StrId::CLOUD_KEYS_SEVERAL : StrId::CLOUD_KEYS_ONE));
+  // Keyboard keys; the X4 turns the keyboard off while Wi-Fi is on.
+  if (kClassicUi && !kFrontRowAndSidePair) line("%s", tr(several ? StrId::CLOUD_KEYS_SEVERAL : StrId::CLOUD_KEYS_ONE));
   return m;
 }
 

@@ -1015,6 +1015,41 @@ static void testPages() {
   comparePages(kSleepPage, kSleepPageKo, 10);
 }
 
+// X4 button hints (drawButtonHints): each label fits a 106 px cell less 2 px a side; the hold guide fits one line.
+static void testButtonHints() {
+  static const StrId kLabels[] = {
+      StrId::BACK, StrId::CANCEL, StrId::DELETE, StrId::FORGET, StrId::ADD, StrId::SCAN, StrId::TRY_AGAIN, StrId::EXIT,
+      StrId::BTN_HOTSPOT, StrId::BTN_WIFI, StrId::BTN_SELECT, StrId::BTN_UP,
+      StrId::BTN_DOWN, StrId::BTN_PREV, StrId::BTN_NEXT, StrId::BTN_PREV_TAB, StrId::BTN_NEXT_TAB, StrId::BTN_OPEN,
+      StrId::BTN_NEW_NOTE, StrId::BTN_TICK, StrId::BTN_DELETE_N_FMT, StrId::BTN_CHANGE, StrId::BTN_PREFER,
+      StrId::BTN_CONNECT, StrId::BTN_USE, StrId::BTN_VIEW, StrId::BTN_REMOVE, StrId::BTN_SAVE, StrId::BTN_FORMAT,
+      StrId::BTN_CLOSE, StrId::BTN_OK, StrId::BTN_YES, StrId::BTN_NO, StrId::BTN_CONTINUE,
+      StrId::BTN_OTHER_NETWORK, StrId::BTN_TYPE_CODE, StrId::BTN_SYNC_NOW, StrId::BTN_SIGN_OUT, StrId::BTN_INSTALL,
+      StrId::BTN_UPDATE, StrId::BTN_KEEP,
+  };
+  constexpr int kCell = 106 - 4;
+  int widest = 0;
+  for (Language lang : {Language::ENGLISH, Language::KOREAN}) {
+    for (StrId id : kLabels) {
+      const std::string text = expand(trIn(lang, id), nullptr);
+      const int w = textWidth(SMALL, false, text);
+      if (w > kCell) printf("  hint too wide: %s \"%s\" is %d px in %d\n", kIds[static_cast<int>(id)], text.c_str(), w, kCell);
+      CHECK(w <= kCell);
+      widest = w > widest ? w : widest;
+    }
+    // Delete mode counts up to MAX_FILES (2000) marked notes, into drawFileBrowser's 24-byte label.
+    char del[24];
+    CHECK(snprintf(del, sizeof(del), trIn(lang, StrId::BTN_DELETE_N_FMT), 2000) < (int)sizeof(del));
+    const int delW = textWidth(SMALL, false, del);
+    if (delW > kCell) printf("  hint too wide: \"%s\" is %d px in %d\n", del, delW, kCell);
+    CHECK(delW <= kCell);
+    const int guide = textWidth(SMALL, false, trIn(lang, StrId::BTN_HOLD_GUIDE));
+    if (guide > P - 20) printf("  hold guide is %d px in %d\n", guide, P - 20);
+    CHECK(guide <= P - 20);
+  }
+  printf("%d hint labels, widest %d of %d px\n", (int)(sizeof(kLabels) / sizeof(kLabels[0])), widest, kCell);
+}
+
 int main() {
   testTable();
   testLanguage();
@@ -1034,6 +1069,7 @@ int main() {
   testPassword();
   testPages();
   testRadioNotes();
+  testButtonHints();
   printf("%d strings, %d checks, %d failed\n", kCount, g_checks, g_fail);
   return g_fail ? 1 : 0;
 }

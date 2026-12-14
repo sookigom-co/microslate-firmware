@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 class GfxRenderer;
 class HalGPIO;
 
@@ -30,5 +32,14 @@ constexpr int kEditorTabSpaces = 4;
 int editorTabWidth(GfxRenderer& renderer, int fontId);
 int editorTextAdvance(GfxRenderer& renderer, int fontId, const char* text, int len);
 
-// Centered notice while the notes list waits for the OneDrive check.
-void drawCloudNotice(GfxRenderer& renderer, HalGPIO& gpio, const char* text, const char* sub = nullptr);
+// Centered full-screen notice; notesHints: X4 button hints for the notes list.
+void drawCloudNotice(GfxRenderer& renderer, HalGPIO& gpio, const char* text, const char* sub = nullptr,
+                     bool notesHints = false);
+
+// Which bottom-bar buttons are usable on the current screen (bit i = button i; 0 = no bar).
+uint8_t uiBarMask();
+// The key the front Left (0) or Right (1) button sends now (main.cpp), for the button hints.
+uint8_t frontButtonKey(int which);
+
+// X4: depth of the band along the front-button edge that holds the four button hints (GfxRenderer::setButtonBand).
+constexpr int kButtonHintBand = 40;

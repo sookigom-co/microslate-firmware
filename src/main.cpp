@@ -201,12 +201,14 @@ static void updateScreen() {
   }
   editorSetCharsPerLine(charsPerLine);
 
+  // X4: every screen but the editor leaves the front-button edge to the button hints.
+  GfxRenderer::setButtonBand(kFrontRowAndSidePair && currentState != UIState::TEXT_EDITOR ? kButtonHintBand : 0);
   switch (currentState) {
     case UIState::MAIN_MENU:         drawMainMenu(renderer, gpio); break;
     case UIState::FILE_BROWSER:
-      if (cloud::browseHoldActive()) drawCloudNotice(renderer, gpio, cloud::holdNotice());
+      if (cloud::browseHoldActive()) drawCloudNotice(renderer, gpio, cloud::holdNotice(), nullptr, true);
       else if (loadReadFailed()) {
-        drawCloudNotice(renderer, gpio, tr(StrId::NOTE_UNREADABLE), tr(StrId::NOTE_UNREADABLE_SUB));
+        drawCloudNotice(renderer, gpio, tr(StrId::NOTE_UNREADABLE), tr(StrId::NOTE_UNREADABLE_SUB), true);
       } else if (loadRefusedBytes()) {
         // A note over the editor limit was not opened (file_manager.cpp, loadFile).
         const unsigned limKb = (unsigned)(TEXT_BUFFER_SIZE / 1024);
@@ -217,7 +219,7 @@ static void updateScreen() {
         else
           snprintf(sub, sizeof(sub), tr(StrId::NOTE_JUST_OVER_FMT), limKb);
         strncat(sub, tr(StrId::NOTE_TOO_LARGE_SUB), sizeof(sub) - strlen(sub) - 1);
-        drawCloudNotice(renderer, gpio, tr(StrId::NOTE_TOO_LARGE), sub);
+        drawCloudNotice(renderer, gpio, tr(StrId::NOTE_TOO_LARGE), sub, true);
       } else drawFileBrowser(renderer, gpio);
       break;
     case UIState::TEXT_EDITOR:       drawTextEditor(renderer, gpio); break;
@@ -235,6 +237,7 @@ static void updateScreen() {
     case UIState::SD_MISSING:         drawCloudNotice(renderer, gpio, tr(StrId::SD_CARD_REMOVED), tr(StrId::INSERT_SD_CARD)); break;
     default: break;
   }
+  GfxRenderer::setButtonBand(0);
   touchScrollDiscard();  // drop scroll requests the screen had no list to take
 }
 
@@ -493,6 +496,70 @@ static void tapKey(uint8_t k) {
   enqueueKeyEvent(k, 0, false);
 }
 
+// Turns the physical Up/Down/Left/Right into the directions they move on screen in the current orientation.
+static void orientButtons(bool& up, bool& down, bool& left, bool& right) {
+  const auto o = renderer.getOrientation();
+  if (o == GfxRenderer::PortraitInverted || o == GfxRenderer::LandscapeClockwise) {
+    std::swap(up, down);
+    std::swap(left, right);
+  }
+  // X4 held sideways: the front Right/Left are Up/Down and the side Up/Down are Left/Right.
+  if (kFrontRowAndSidePair && (o == GfxRenderer::LandscapeCounterClockwise || o == GfxRenderer::LandscapeClockwise)) {
+    const bool frontTop = right, frontBottom = left, pairLeft = up, pairRight = down;
+    up = frontTop;
+    down = frontBottom;
+    left = pairLeft;
+    right = pairRight;
+  }
+}
+
+enum class Dir : uint8_t { Up, Down, Left, Right };
+
+// The key a press of an (oriented) direction button sends on the current screen; 0 = none.
+static uint8_t dirKey(Dir d) {
+  switch (currentState) {
+    // Lists: Left/Right scroll (button-only: Left = up) until the bar has focus; button-only Settings keeps them.
+    case UIState::MAIN_MENU:
+    case UIState::FILE_BROWSER:
+    case UIState::SETTINGS:
+    case UIState::BLUETOOTH_SETTINGS:
+    case UIState::PAIRED_KEYBOARDS:
+    case UIState::SLEEP_PICTURES:
+    case UIState::MY_WORDS:
+    case UIState::LAYOUT_EDITOR: {
+      const bool barFocused = uiBarFocus >= 0 && ((uiBarMask() >> uiBarFocus) & 1);
+      const bool sideways = barFocused || (kClassicUi && currentState == UIState::SETTINGS);
+      switch (d) {
+        case Dir::Up: return HID_KEY_UP;
+        case Dir::Down: return HID_KEY_DOWN;
+        case Dir::Left: return sideways ? HID_KEY_LEFT : kClassicUi ? HID_KEY_UP : HID_KEY_DOWN;
+        case Dir::Right: return sideways ? HID_KEY_RIGHT : kClassicUi ? HID_KEY_DOWN : HID_KEY_UP;
+      }
+      return 0;
+    }
+    case UIState::TEXT_EDITOR:
+      return d == Dir::Up ? HID_KEY_UP : d == Dir::Down ? HID_KEY_DOWN : d == Dir::Left ? HID_KEY_LEFT : HID_KEY_RIGHT;
+    case UIState::RENAME_FILE:
+    case UIState::NEW_FILE:   // button-only layout: Up/Down pick .txt or .md
+      return !kClassicUi ? 0 : d == Dir::Up ? HID_KEY_UP : d == Dir::Down ? HID_KEY_DOWN : 0;
+    case UIState::WIFI_SYNC:
+    case UIState::TRANSFER:
+    case UIState::FW_UPDATE:
+    case UIState::READER:   // Left/Right step the list too (button-only: Left = up, touch: Right = up)
+      if (d == Dir::Up || d == (kClassicUi ? Dir::Left : Dir::Right)) return HID_KEY_UP;
+      return HID_KEY_DOWN;
+    default:
+      return 0;
+  }
+}
+
+// The key the front Left (0) or Right (1) button sends now, for the button hints (ui_renderer.cpp).
+uint8_t frontButtonKey(int which) {
+  bool up = false, down = false, left = which == 0, right = which == 1;
+  orientButtons(up, down, left, right);
+  return dirKey(up ? Dir::Up : down ? Dir::Down : left ? Dir::Left : Dir::Right);
+}
+
 static constexpr unsigned long kConfirmHoldMs = 800;
 
 static void processPhysicalButtons() {
@@ -532,28 +599,7 @@ static void processPhysicalButtons() {
   }
 #endif
 
-  // Follow the screen orientation: with the picture upside down (PortraitInverted)
-  // or in LandscapeClockwise the physical Up/Down side buttons and the Left/Right
-  // front buttons sit the opposite way round on screen, so swap them. Verified on
-  // the X4: CrossPoint's rule (CCW instead of CW) read backwards for MicroSlate.
-  {
-    const auto o = renderer.getOrientation();
-    if (o == GfxRenderer::PortraitInverted || o == GfxRenderer::LandscapeClockwise) {
-      std::swap(btnUp, btnDown);
-      std::swap(btnLeft, btnRight);
-    }
-    // X4 Classic held sideways (as on the X4, c670bbe on v3lite): the front row runs down one side of the screen and
-    // the side pair along the top or bottom. Each button then moves the way it sits: the front Right/Left (top/bottom
-    // of the row) are Up/Down, the side Up/Down are Left/Right. The swap above already turned LandscapeClockwise into
-    // the LandscapeCounterClockwise arrangement.
-    if (kFrontRowAndSidePair && (o == GfxRenderer::LandscapeCounterClockwise || o == GfxRenderer::LandscapeClockwise)) {
-      const bool frontTop = btnRight, frontBottom = btnLeft, pairLeft = btnUp, pairRight = btnDown;
-      btnUp = frontTop;
-      btnDown = frontBottom;
-      btnLeft = pairLeft;
-      btnRight = pairRight;
-    }
-  }
+  orientButtons(btnUp, btnDown, btnLeft, btnRight);
 
   // Devices without a Back key (E1001): Up and Down together send Escape. Whichever
   // button lands first scrolls once; the chord then owns both until they are released.
@@ -646,11 +692,7 @@ static void processPhysicalButtons() {
 
   // Map physical buttons to HID key codes based on current UI state
   switch (currentState) {
-    // List screens (all with the shared bottom bar): Up/Down scroll; Left/Right scroll too
-    // (touch layout: Right = up; button-only layout: Left = up) until the bar has focus, then
-    // they step along it. Confirm presses the highlighted row / focused bar button.
-    // Settings on the button-only layout: Left/Right stay Left/Right, so they change the tab
-    // on the tab strip and step the value on a value row.
+    // List screens: the direction buttons as dirKey() says; Confirm presses the highlighted row / focused bar button.
     case UIState::MAIN_MENU:
     case UIState::FILE_BROWSER:
     case UIState::SETTINGS:
@@ -659,9 +701,8 @@ static void processPhysicalButtons() {
     case UIState::SLEEP_PICTURES:
     case UIState::MY_WORDS:
     case UIState::LAYOUT_EDITOR: {
-      if (btnUp && !btnUpLast) tapKey(HID_KEY_UP);
-      if (btnDown && !btnDownLast) tapKey(HID_KEY_DOWN);
-      const bool sideways = uiBarFocus >= 0 || (kClassicUi && currentState == UIState::SETTINGS);
+      if (btnUp && !btnUpLast) tapKey(dirKey(Dir::Up));
+      if (btnDown && !btnDownLast) tapKey(dirKey(Dir::Down));
       if (confirmOnRelease) {
         if (btnConfirm && !btnConfirmLast) {
           confirmDownMs = millis();
@@ -674,9 +715,8 @@ static void processPhysicalButtons() {
         if (!btnConfirm && btnConfirmLast && pressedHere) tapKey(HID_KEY_ENTER);
         if (!btnConfirm) pressedHere = false;
       }
-      // Button-only layout: Left is the previous row and Right the next, as read on the screen.
-      if (btnRight && !btnRightLast) tapKey(sideways ? HID_KEY_RIGHT : kClassicUi ? HID_KEY_DOWN : HID_KEY_UP);
-      if (btnLeft && !btnLeftLast) tapKey(sideways ? HID_KEY_LEFT : kClassicUi ? HID_KEY_UP : HID_KEY_DOWN);
+      if (btnRight && !btnRightLast) tapKey(dirKey(Dir::Right));
+      if (btnLeft && !btnLeftLast) tapKey(dirKey(Dir::Left));
       if (!confirmOnRelease && btnConfirm && !btnConfirmLast) tapKey(HID_KEY_ENTER);
       if (btnBack && !btnBackLast) tapKey(HID_KEY_ESCAPE);
       break;
@@ -718,8 +758,8 @@ static void processPhysicalButtons() {
 
     case UIState::RENAME_FILE:
     case UIState::NEW_FILE:
-      if (kClassicUi && btnUp && !btnUpLast) tapKey(HID_KEY_UP);   // Up/Down: .txt or .md
-      if (kClassicUi && btnDown && !btnDownLast) tapKey(HID_KEY_DOWN);
+      if (btnUp && !btnUpLast && dirKey(Dir::Up)) tapKey(dirKey(Dir::Up));
+      if (btnDown && !btnDownLast && dirKey(Dir::Down)) tapKey(dirKey(Dir::Down));
       if (btnConfirm && !btnConfirmLast) tapKey(HID_KEY_ENTER);
       if (btnBack && !btnBackLast) tapKey(HID_KEY_ESCAPE);
       break;
@@ -728,11 +768,10 @@ static void processPhysicalButtons() {
     case UIState::TRANSFER:
     case UIState::FW_UPDATE:
     case UIState::READER: {
-      // Left/Right step the list too: the button-only layout reads Left as up, the touch layout Right.
-      const bool prev = kClassicUi ? (btnLeft && !btnLeftLast) : (btnRight && !btnRightLast);
-      const bool next = kClassicUi ? (btnRight && !btnRightLast) : (btnLeft && !btnLeftLast);
-      if ((btnUp && !btnUpLast) || prev) tapKey(HID_KEY_UP);
-      if ((btnDown && !btnDownLast) || next) tapKey(HID_KEY_DOWN);
+      if (btnUp && !btnUpLast) tapKey(dirKey(Dir::Up));
+      if (btnDown && !btnDownLast) tapKey(dirKey(Dir::Down));
+      if (btnLeft && !btnLeftLast) tapKey(dirKey(Dir::Left));
+      if (btnRight && !btnRightLast) tapKey(dirKey(Dir::Right));
       if (btnConfirm && !btnConfirmLast) tapKey(HID_KEY_ENTER);
       if (btnBack && !btnBackLast) tapKey(HID_KEY_ESCAPE);
       break;

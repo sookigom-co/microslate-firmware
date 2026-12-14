@@ -41,6 +41,7 @@ class GfxRenderer {
   void freeBwBufferChunks();
   static inline int insetX = 0;
   static inline int insetY = 0;
+  static inline int bandX = 0;
   void rotateCoordinates(int x, int y, int* rotatedX, int* rotatedY) const;
   void drawPixelDither(int x, int y, Color color) const;
   void fillArc(int maxRadius, int cx, int cy, int xDir, int yDir, Color color) const;
@@ -70,6 +71,10 @@ class GfxRenderer {
   }
   static int panelInsetX() { return insetX; }
   static int panelInsetY() { return insetY; }
+
+  // A band at the panel's far end (the X4 front-button edge) that screens leave out in every orientation; 0 = none.
+  static void setButtonBand(int px) { bandX = px; }
+  static int buttonBand() { return bandX; }
 
   // Orientation control (affects logical width/height and coordinate transforms)
   void setOrientation(const Orientation o) { orientation = o; }

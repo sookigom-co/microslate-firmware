@@ -825,8 +825,6 @@ static void handleRenameKey(uint8_t keyCode, uint8_t modifiers) {
 //
 // Returns true when the key was consumed. `activate` is set to the pressed bar button
 // (0-3) or -1 for plain navigation, which the caller treats as "just redraw".
-uint8_t uiBarMask();   // ui_renderer.cpp: which bar buttons exist on this screen
-
 static bool barNav(const KeyEvent& e, int& sel, int count, int& activate) {
   activate = -1;
   const uint8_t mask = uiBarMask();

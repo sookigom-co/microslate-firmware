@@ -265,7 +265,97 @@ static constexpr int BAR_MARGIN     = CLASSIC ? 4 : 6;
 static constexpr int LIST_FONT_L    = CLASSIC ? FONT_UI : FONT_LARGE;
 static constexpr int LIST_FONT_B    = CLASSIC ? FONT_UI : FONT_BODY;
 
-static int barTopY(GfxRenderer& r) { return r.getScreenHeight() - BAR_H - BAR_MARGIN; }
+// X4 (front row Back / Confirm / Left / Right): CrossPoint-style hints, one cell over each button, in the button band.
+static constexpr bool HINTS = kFrontRowAndSidePair;
+
+// X4: the screens that can show an action row (Forget, Scan, Add); the others give the bar's space to the list.
+// Keep in step with classicBarMask() (the Bluetooth screen keeps the row even when it has no Scan).
+static bool actionRowScreen() {
+  switch (currentState) {
+    case UIState::PAIRED_KEYBOARDS: return getPairedKeyboardCount() > 0;
+    case UIState::BLUETOOTH_SETTINGS:
+    case UIState::SLEEP_PICTURES: return true;
+    default: return false;
+  }
+}
+
+static int barTopY(GfxRenderer& r) {
+  if (HINTS && !actionRowScreen()) return r.getScreenHeight() - 2;
+  return r.getScreenHeight() - BAR_H - BAR_MARGIN;
+}
+
+// What each key does on the screen being drawn, for the button hints; nullptr leaves the cell empty.
+struct KeyHints {
+  const char* back = nullptr;
+  const char* confirm = nullptr;
+  const char* up = nullptr;   // HID_KEY_UP, and so on: the front Left/Right show whichever key they send now
+  const char* down = nullptr;
+  const char* left = nullptr;
+  const char* right = nullptr;
+};
+static KeyHints g_hints;
+
+static void setHints(const char* back, const char* confirm, const char* up = nullptr, const char* down = nullptr,
+                     const char* left = nullptr, const char* right = nullptr) {
+  g_hints = KeyHints{back, confirm, up, down, left, right};
+}
+
+// A list screen: Up/Down move the highlight.
+static void setListHints(const char* back, const char* confirm) {
+  setHints(back, confirm, tr(StrId::BTN_UP), tr(StrId::BTN_DOWN));
+}
+
+// Sets the button band for one scope and puts the previous one back.
+struct ButtonBandScope {
+  const int saved = GfxRenderer::buttonBand();
+  explicit ButtonBandScope(int px) { GfxRenderer::setButtonBand(px); }
+  ~ButtonBandScope() { GfxRenderer::setButtonBand(saved); }
+};
+
+// The four cells over the front buttons, drawn in portrait at the panel's button edge as CrossPoint does.
+static void drawButtonHints(GfxRenderer& r) {
+  const KeyHints& h = g_hints;
+  const int band = GfxRenderer::buttonBand();
+  const bool any = h.back || h.confirm || h.up || h.down || h.left || h.right;
+  if (!HINTS || (band == 0 && !any)) return;   // the editor draws them only over its pop-ups
+  auto keyLabel = [&h](uint8_t k) -> const char* {
+    switch (k) {
+      case HID_KEY_UP: return h.up;
+      case HID_KEY_DOWN: return h.down;
+      case HID_KEY_LEFT: return h.left;
+      case HID_KEY_RIGHT: return h.right;
+      default: return nullptr;
+    }
+  };
+  const char* labels[4] = {h.back, h.confirm, keyLabel(frontButtonKey(0)), keyLabel(frontButtonKey(1))};
+  const int depth = band > 0 ? band : kButtonHintBand;
+  const bool tc = !darkMode;
+  const auto o = r.getOrientation();
+  const ButtonBandScope noBand(0);
+  r.setOrientation(GfxRenderer::Portrait);
+  const int top = r.getScreenHeight() - depth;
+  clippedFillRect(r, 0, top, r.getScreenWidth(), depth, !tc);
+  // CrossPoint's X4 cell positions (BaseTheme::drawButtonHints), measured from the panel edge.
+  static constexpr int kCellX[4] = {25, 130, 245, 350};
+  static constexpr int kCellW = 106;
+  const int lh = r.getLineHeight(FONT_SMALL);
+  for (int i = 0; i < 4; i++) {
+    if (!labels[i] || !labels[i][0]) continue;
+    const int x = kCellX[i] - GfxRenderer::panelInsetY();
+    r.drawRect(x, top, kCellW, depth, 1, tc);
+    const int tw = r.getTextWidth(FONT_SMALL, labels[i], EpdFontFamily::REGULAR);
+    drawClippedText(r, FONT_SMALL, x + std::max(2, (kCellW - tw) / 2), top + (depth - lh) / 2, labels[i], kCellW - 4,
+                    tc, EpdFontFamily::REGULAR);
+  }
+  r.setOrientation(o);
+}
+
+// Draws the button hints and starts the refresh; the next screen sets its own hints.
+static void present(GfxRenderer& r) {
+  drawButtonHints(r);
+  g_hints = KeyHints{};
+  r.beginRefresh(HalDisplay::FAST_REFRESH);
+}
 
 // Title on the left, battery on the right, a heavy rule underneath.
 // X4: while Wi-Fi is on the header says the keyboard is off, left of the battery.
@@ -398,21 +488,19 @@ static void addCardRow(int index, int y, int sw, int pitch, int inset = 0) {
 }
 
 // `focus` = index of the keyboard-focused button (-1 none): drawn filled.
-uint8_t uiBarMask();
 static void drawButtonBar(GfxRenderer& r, const BarButton (&btns)[4], bool tc, int focus = -1, int slots = 4) {
   const int sw = r.getScreenWidth();
   const int top = barTopY(r);
   if (CLASSIC) {
-    // Button-only device: no touch buttons. Screens driven by the list navigation get one
-    // "Back" row at the bottom (Down past the last row reaches it, Select presses it);
-    // confirmation screens get a one-line hint instead.
+    // Button-only boards: a row under the list (Down past the last row); X4 leaves Back to its button hint.
     const uint8_t m = uiBarMask();
-    if (m & 1) {
+    if (HINTS ? m != 0 : (m & 1)) {
       // Back on the left, then the screen's other actions (Forget / Scan, the notes' Rename / Delete / Transfer) in
       // equal parts, in bar order: Down past the last row walks through them.
       int idxs[4], n = 0;
       for (int i = 0; i < 4; i++)
-        if (i == 0 || (((m >> i) & 1) && btns[i].label && btns[i].label[0])) idxs[n++] = i;
+        if ((!HINTS && i == 0) || (((m >> i) & 1) && btns[i].label && btns[i].label[0])) idxs[n++] = i;
+      if (n == 0) return;
       const int lh = r.getLineHeight(LIST_FONT_B);
       clippedLine(r, 5, top - 3, sw - 5, top - 3, tc);
       const int part = (sw - 10) / n;
@@ -422,13 +510,13 @@ static void drawButtonBar(GfxRenderer& r, const BarButton (&btns)[4], bool tc, i
         const int x = 5 + slot * part;
         const int w = n > 1 ? part - 3 : sw - 10;
         if (sel) clippedFillRect(r, x, top, w, BAR_H, tc);
-        else if (n > 1) r.drawRect(x, top, w, BAR_H, 1, tc);
+        else if (n > 1 || HINTS) r.drawRect(x, top, w, BAR_H, 1, tc);
         char lab[24];
         if (idx == 0) snprintf(lab, sizeof(lab), "< %s", (btns[0].label && btns[0].label[0]) ? btns[0].label : tr(StrId::BACK));
         else snprintf(lab, sizeof(lab), "%s", btns[idx].label);
         drawClippedText(r, LIST_FONT_B, x + 10, top + (BAR_H - lh) / 2, lab, w - 20, sel ? !tc : tc);
       }
-    } else if ((deleteConfirmPending || pairedForgetPending) && btns[0].label && btns[1].label) {
+    } else if (!HINTS && (deleteConfirmPending || pairedForgetPending) && btns[0].label && btns[1].label) {
       char hint[64];
       snprintf(hint, sizeof(hint), tr(StrId::HINT_SELECT_ANY_FMT), btns[1].label, btns[0].label);
       clippedLine(r, 5, top - 3, sw - 5, top - 3, tc);
@@ -499,7 +587,8 @@ static void drawConfirmPrompt(GfxRenderer& r, bool tc, const ListGeom& g, const 
   if (hint) drawClippedText(r, FONT_UI, 20, warnY + r.getLineHeight(FONT_UI) + 18, hint, sw - 40, tc, EpdFontFamily::BOLD);
   const BarButton bar[4] = {{cancel, true}, {action, true}, {nullptr, false}, {nullptr, false}};
   drawButtonBar(r, bar, tc, -1);
-  r.beginRefresh(HalDisplay::FAST_REFRESH);
+  setHints(cancel, action);
+  present(r);
 }
 
 // An empty list: a bold line and a hint saying how to fill it.
@@ -535,23 +624,31 @@ bool sleepPicCanUse() {
   return false;
 }
 
+// Button-only layout: a "Back" row, with the screen's other actions, on the screens that have list navigation.
+static uint8_t classicBarMask() {
+  switch (currentState) {
+    case UIState::FILE_BROWSER:       return 0;                                                // a key guide, no buttons
+    case UIState::PAIRED_KEYBOARDS:   return pairedForgetPending ? 0 : (getPairedKeyboardCount() > 0 ? 9 : 1);  // Back / Forget
+    case UIState::BLUETOOTH_SETTINGS: return 1 | (btBarMask() & 8);                                            // Back / Scan
+    case UIState::SETTINGS:           // Back (/ Forget on a saved Wi-Fi network; X4 buttons cannot reach it)
+      return !HINTS && settingKind(settingsTab, settingsSelection - 1) == SettingKind::SavedWifi ? 9 : 1;
+    case UIState::SLEEP_PICTURES:     return sleepPicDeletePending ? 0 : 9;                   // Back / Add (Delete on a picture and in preview)
+    case UIState::MY_WORDS:           return myWordsRemovePending ? 0 : 1;                    // Back
+    default:                          return 0;
+  }
+}
+
+static uint8_t touchBarMask();
+
 // Which bottom-bar buttons are usable on the current screen (bit i = button i; 0 = the
 // screen has no bar). Shared by the drawing code and the input handler so keyboard
 // focus never lands on a blank button.
 uint8_t uiBarMask() {
-  if (CLASSIC) {
-    // Only a "Back" row, on the screens that have list navigation.
-    switch (currentState) {
-      case UIState::FILE_BROWSER:       return 0;                                                // a key guide, no buttons
-      case UIState::PAIRED_KEYBOARDS:   return pairedForgetPending ? 0 : (getPairedKeyboardCount() > 0 ? 9 : 1);  // Back / Forget
-      case UIState::BLUETOOTH_SETTINGS: return 1 | (btBarMask() & 8);                                            // Back / Scan
-      case UIState::SETTINGS:           // Back (/ Forget on a saved Wi-Fi network)
-        return settingKind(settingsTab, settingsSelection - 1) == SettingKind::SavedWifi ? 9 : 1;
-      case UIState::SLEEP_PICTURES:     return sleepPicDeletePending ? 0 : 9;                   // Back / Add (Delete on a picture and in preview)
-      case UIState::MY_WORDS:           return myWordsRemovePending ? 0 : 1;                    // Back
-      default:                          return 0;
-    }
-  }
+  if (CLASSIC) return HINTS ? classicBarMask() & ~1u : classicBarMask();   // X4: Back is its own button
+  return touchBarMask();
+}
+
+static uint8_t touchBarMask() {
   switch (currentState) {
     case UIState::FILE_BROWSER:
       if (deleteConfirmPending) return 0x3;                    // Cancel / Delete
@@ -675,7 +772,8 @@ void drawMainMenu(GfxRenderer& renderer, HalGPIO& gpio) {
     drawRightText(renderer, FONT_SMALL, sw - 14, statusY, updnotice::footer(), !darkMode);
   }
 
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  setListHints(nullptr, tr(StrId::BTN_SELECT));
+  present(renderer);
 }
 
 // Where a key guide wider than maxW goes on to a second line: the last two-space gap whose head fits; 0 = one line.
@@ -723,16 +821,22 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
   const bool onFile = (selectedFileIndex >= 1 && selectedFileIndex <= fc);
   // Button device: the key guide, on a second line above the bar when one line is too narrow (X4 portrait).
   char hint[96] = "";
-  if (CLASSIC) {
+  const bool keyGuide = CLASSIC && (!HINTS || isKeyboardConnected());   // X4: the button hints cover the buttons
+  if (keyGuide) {
     if (deleteSelectMode)
       snprintf(hint, sizeof(hint), tr(StrId::HINT_DELETE_MODE_FMT), marked);
     else
       snprintf(hint, sizeof(hint), "%s", tr(onFile ? StrId::HINT_NOTE_KEYS : StrId::HINT_NEW_NOTE_KEYS));
+  } else if (HINTS && onFile && !deleteSelectMode) {
+    snprintf(hint, sizeof(hint), "%s", tr(StrId::BTN_HOLD_GUIDE));
   }
   const int hintBreak = CLASSIC ? keyGuideBreak(renderer, hint, sw - 20) : 0;
   const int lhS = renderer.getLineHeight(FONT_SMALL);
   const bool confirming = deleteConfirmPending && marked > 0;
-  const ListGeom g = listGeom(renderer, true, LIST_ROW_PITCH, rows, hintBreak && !confirming ? lhS : 0);
+  // X4: the guide sits under the list in lines of its own; the E1001 puts it in the bar.
+  const int guideH = !HINTS || !hint[0] ? 0 : (hintBreak ? 2 : 1) * lhS + 8;
+  const ListGeom g = listGeom(renderer, true, LIST_ROW_PITCH, rows,
+                              HINTS ? (confirming ? 0 : guideH) : (hintBreak && !confirming ? lhS : 0));
 
   touchTargetsBegin(selectedFileIndex - first, LIST_ROW_PITCH);
 
@@ -804,20 +908,27 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
   }
   (void)sh;
 
+  if (HINTS) {
+    static char del[24];
+    snprintf(del, sizeof(del), tr(StrId::BTN_DELETE_N_FMT), marked);
+    if (deleteSelectMode) setListHints(marked > 0 ? del : tr(StrId::CANCEL), tr(StrId::BTN_TICK));
+    else setListHints(tr(StrId::BACK), tr(onFile ? StrId::BTN_OPEN : StrId::BTN_NEW_NOTE));
+  }
   if (CLASSIC) {
     // Button device: a key guide instead of buttons that only Down past the last note could reach. Without a
     // keyboard, Up+Down together is Back.
     const int top = barTopY(renderer);
-    const int textY = top + (BAR_H - lhS) / 2;
+    const int textY = HINTS ? renderer.getScreenHeight() - lhS - 2 : top + (BAR_H - lhS) / 2;   // the last line
     if (hintBreak) {
-      clippedLine(renderer, 5, top - 3 - lhS, sw - 5, top - 3 - lhS, tc);
+      const int ruleY = HINTS ? textY - lhS - 5 : top - 3 - lhS;
+      clippedLine(renderer, 5, ruleY, sw - 5, ruleY, tc);
       hint[hintBreak] = '\0';
       drawClippedText(renderer, FONT_SMALL, 10, textY - lhS, hint, sw - 20, tc);
       const char* rest = hint + hintBreak + 1;
       while (*rest == ' ') rest++;
       drawClippedText(renderer, FONT_SMALL, 10, textY, rest, sw - 20, tc);
-    } else {
-      clippedLine(renderer, 5, top - 3, sw - 5, top - 3, tc);
+    } else if (hint[0]) {
+      clippedLine(renderer, 5, HINTS ? textY - 5 : top - 3, sw - 5, HINTS ? textY - 5 : top - 3, tc);
       drawClippedText(renderer, FONT_SMALL, 10, textY, hint, sw - 20, tc);
     }
   } else if (deleteSelectMode) {
@@ -834,7 +945,7 @@ void drawFileBrowser(GfxRenderer& renderer, HalGPIO& gpio) {
     drawButtonBar(renderer, bar, tc, barFocus);
   }
 
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }
 
 int editorTabWidth(GfxRenderer& renderer, int fontId) {
@@ -1167,6 +1278,8 @@ static void drawOverlayList(GfxRenderer& r, bool tc, int maxW, const char* title
 // Shortcuts page. Rows are touch rows (the first tap highlights, a tap on the highlighted row changes it).
 static void drawEditorMenu(GfxRenderer& r, bool tc) {
   if (!editorMenu) return;
+  // X4: the Shortcuts page fills the screen, so it leaves the button edge to the hints.
+  const ButtonBandScope band(HINTS && editorMenu == 2 ? kButtonHintBand : GfxRenderer::buttonBand());
   const int sw = r.getScreenWidth();
   const int sh = r.getScreenHeight();
   const int lh = r.getLineHeight(FONT_UI);
@@ -1203,14 +1316,18 @@ static void drawEditorMenu(GfxRenderer& r, bool tc) {
     r.drawRect(x, y, w, h, 3, tc);
     drawClippedText(r, LIST_FONT_B, x + 16, y + 16, tr(StrId::SHORTCUTS), w - 32, tc, EpdFontFamily::BOLD);
     const int colW = twoCols ? (w - 32) / 2 : w - 32;
-    const int keyW = std::min(colW / 2, 170);
+    auto keyText = [](const Shortcut& s) { return s.key ? s.key : tr(StrId::SC_SHIFT_ARROWS); };
+    // Key column as wide as the widest key, so the descriptions keep the rest (the X4 hint band narrows the box).
+    int widestKey = 0;
+    for (int i = 0; i < kN; i++)
+      widestKey = std::max(widestKey, r.getTextWidth(FONT_UI, keyText(kKeys[i]), EpdFontFamily::BOLD));
+    const int keyW = std::min(colW / 2, widestKey + 12);
     for (int i = 0; i < kN; i++) {
       const int col = twoCols ? i % 2 : 0;
       const int row = twoCols ? i / 2 : i;
       const int cx = x + 16 + col * colW;
       const int cy = y + 16 + lhB + 14 + row * pitch;
-      const char* key = kKeys[i].key ? kKeys[i].key : tr(StrId::SC_SHIFT_ARROWS);
-      drawClippedText(r, FONT_UI, cx, cy, key, keyW - 8, tc, EpdFontFamily::BOLD);
+      drawClippedText(r, FONT_UI, cx, cy, keyText(kKeys[i]), keyW - 8, tc, EpdFontFamily::BOLD);
       drawClippedText(r, FONT_UI, cx + keyW, cy, tr(kKeys[i].what), colW - keyW - 8, tc);
     }
     drawClippedText(r, FONT_SMALL, x + 16, y + h - lh - 10,
@@ -1373,12 +1490,31 @@ static void drawSdWarning(GfxRenderer& r, HalGPIO& gpio) {
                   sw - 40, tc);
 }
 
+// X4: the button hints over the editor's pop-ups; the note itself keeps the whole screen.
+static void setEditorHints() {
+  if (!HINTS) return;
+  const char* up = tr(StrId::BTN_UP);
+  const char* down = tr(StrId::BTN_DOWN);
+  if (editorSdWarn) setHints(tr(StrId::BACK), tr(StrId::BTN_OK));
+  else if (editorMenu == 2) setHints(tr(StrId::BACK), tr(StrId::BACK));
+  else if (editorMenu)
+    setHints(tr(StrId::BTN_CLOSE), tr(StrId::BTN_CHANGE), up, down,
+             editorMenuOpensPage(editorMenuSel) ? nullptr : tr(StrId::BTN_PREV),
+             tr(editorMenuOpensPage(editorMenuSel) ? StrId::BTN_OPEN : StrId::BTN_NEXT));
+  else if (spellMenu) setHints(tr(StrId::BTN_CLOSE), tr(StrId::BTN_SELECT), up, down, nullptr, tr(StrId::BTN_SELECT));
+  else if (editorExitPrompt)
+    setHints(tr(StrId::EXIT), tr(StrId::BTN_SELECT), tr(StrId::BTN_PREV), tr(StrId::BTN_NEXT), tr(StrId::BTN_PREV),
+             tr(StrId::BTN_NEXT));
+}
+
 void drawTextEditor(GfxRenderer& renderer, HalGPIO& gpio) {
   MS_PROF("draw");
+  setEditorHints();
   if (editorSdWarn) {
+    const ButtonBandScope band(HINTS ? kButtonHintBand : 0);   // a full screen: leave the button edge to the hints
     renderer.clearScreen();
     drawSdWarning(renderer, gpio);
-    renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+    present(renderer);
     return;
   }
   {
@@ -1422,7 +1558,7 @@ void drawTextEditor(GfxRenderer& renderer, HalGPIO& gpio) {
     drawExitPrompt(renderer, tc);
     drawEditorMenu(renderer, tc);
     drawSpellMenu(renderer, tc);
-    renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+    present(renderer);
     return;
   }
 
@@ -1471,7 +1607,7 @@ void drawTextEditor(GfxRenderer& renderer, HalGPIO& gpio) {
     drawExitPrompt(renderer, tc);
     drawEditorMenu(renderer, tc);
     drawSpellMenu(renderer, tc);
-    renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+    present(renderer);
     return;
   }
 
@@ -1518,7 +1654,7 @@ void drawTextEditor(GfxRenderer& renderer, HalGPIO& gpio) {
     drawEditorMenu(renderer, tc);
     drawSpellMenu(renderer, tc);
   }
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }
 
 void drawRenameScreen(GfxRenderer& renderer, HalGPIO& gpio) {
@@ -1551,9 +1687,10 @@ void drawRenameScreen(GfxRenderer& renderer, HalGPIO& gpio) {
 
   const BarButton bar[4] = {{"Cancel", true}, {"Save .txt", true}, {"Save .md", true}, {nullptr, false}};
   drawButtonBar(renderer, bar, tc, -1);
+  setHints(tr(StrId::CANCEL), tr(StrId::BTN_SAVE), tr(StrId::BTN_FORMAT), tr(StrId::BTN_FORMAT));
   (void)sh;
 
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }
 
 // ---- Sleep screen (Settings > Display) ---------------------------------------------------------------------------
@@ -1581,9 +1718,13 @@ void drawSleepPictures(GfxRenderer& renderer, HalGPIO& gpio) {
   const int pic = (sleepPicSel >= 2 && sleepPicSel < 2 + n) ? sleepPicSel - 2 : -1;   // highlighted picture
   const int barFocus = (uiBarFocus >= 0 && ((uiBarMask() >> uiBarFocus) & 1)) ? uiBarFocus : -1;
 
-  // Preview: the picture exactly as the sleep screen shows it, with a band on top and the bar below.
+  // Preview: the picture exactly as the sleep screen shows it (whole panel), with a band on top and the bar below.
   if (sleepPicPreview && pic >= 0) {
-    const bool ok = sleepscr::drawPicture(renderer, pic);
+    bool ok;
+    {
+      const ButtonBandScope noBand(0);
+      ok = sleepscr::drawPicture(renderer, pic);
+    }
     const int bandH = renderer.getLineHeight(FONT_UI) + 14;
     clippedFillRect(renderer, 0, 0, sw, bandH, false);
     clippedLine(renderer, 0, bandH, sw, bandH, true);
@@ -1601,6 +1742,10 @@ void drawSleepPictures(GfxRenderer& renderer, HalGPIO& gpio) {
     if (CLASSIC) {
       const BarButton bar[4] = {{tr(StrId::BACK), true}, {nullptr, false}, {nullptr, false}, {tr(StrId::DELETE), true}};
       drawButtonBar(renderer, bar, true, barFocus);
+      if (sleepPicDeletePending) setHints(tr(StrId::CANCEL), tr(StrId::DELETE));
+      else if (barFocus >= 0) setHints(tr(StrId::BACK), tr(StrId::DELETE));
+      else   // Up/Down reach the Delete button
+        setHints(tr(StrId::BACK), chosen ? nullptr : tr(StrId::BTN_USE), tr(StrId::DELETE), tr(StrId::DELETE));
     } else if (sleepPicDeletePending) {
       const BarButton bar[4] = {{"Cancel", true}, {"Delete", true}, {nullptr, false}, {nullptr, false}};
       drawButtonBar(renderer, bar, true, -1);
@@ -1608,7 +1753,7 @@ void drawSleepPictures(GfxRenderer& renderer, HalGPIO& gpio) {
       const BarButton bar[4] = {{"Back", true}, {"Use", !chosen, true}, {"Delete", true}, {nullptr, false}};
       drawButtonBar(renderer, bar, true, barFocus);
     }
-    renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+    present(renderer);
     return;
   }
 
@@ -1668,12 +1813,17 @@ void drawSleepPictures(GfxRenderer& renderer, HalGPIO& gpio) {
     const BarButton bar[4] = {{tr(StrId::BACK), true}, {nullptr, false}, {nullptr, false},
                               {tr(pic >= 0 ? StrId::DELETE : StrId::ADD), true}};
     drawButtonBar(renderer, bar, tc, barFocus);
+    const char* enter = barFocus >= 0 ? bar[3].label
+                        : sleepPicSel == rows - 1 ? tr(StrId::ADD)
+                        : pic >= 0 ? tr(StrId::BTN_VIEW)
+                        : sleepPicCanUse() ? tr(StrId::BTN_USE) : nullptr;
+    setListHints(tr(StrId::BACK), enter);
   } else {
     const bool canUse = sleepPicCanUse();
     const BarButton bar[4] = {{"Back", true}, {"Use", canUse, true}, {"Delete", pic >= 0, true}, {"Add", true}};
     drawButtonBar(renderer, bar, tc, barFocus);
   }
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }
 
 // ---- Settings tabs --------------------------------------------------------------------------------------------
@@ -1781,9 +1931,25 @@ void drawSettingsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
     bar[1] = {"Open", true};
   }
   drawButtonBar(renderer, bar, tc, barFocus);
+  if (HINTS) {
+    const char* up = tr(StrId::BTN_UP);
+    const char* down = tr(StrId::BTN_DOWN);
+    if (onTabs)
+      setHints(tr(StrId::BACK), tr(StrId::BTN_NEXT_TAB), up, down, tr(StrId::BTN_PREV_TAB), tr(StrId::BTN_NEXT_TAB));
+    else if (selKind == SettingKind::Value)
+      setHints(tr(StrId::BACK), tr(StrId::BTN_CHANGE), up, down, tr(StrId::BTN_PREV), tr(StrId::BTN_NEXT));
+    else if (selKind == SettingKind::Opens)
+      setHints(tr(StrId::BACK), tr(StrId::BTN_OPEN), up, down, nullptr, tr(StrId::BTN_OPEN));
+    else if (selKind == SettingKind::SavedWifi && settingsForgetPending)   // any key but Forget keeps the network
+      setListHints(tr(StrId::CANCEL), tr(StrId::CANCEL));
+    else if (selKind == SettingKind::SavedWifi)
+      setListHints(tr(StrId::BACK), tr(StrId::BTN_PREFER));
+    else
+      setListHints(tr(StrId::BACK), selKind == SettingKind::AddWifi ? tr(StrId::BTN_OPEN) : nullptr);
+  }
   (void)sh;
 
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }
 
 void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
@@ -1973,8 +2139,15 @@ void drawBluetoothSettings(GfxRenderer& renderer, HalGPIO& gpio) {
     {tr(StrId::SCAN), !scanning && !pairing && !busy},
   };
   drawButtonBar(renderer, bar, tc, barFocus);
+  const char* enter = barFocus >= 0           ? bar[barFocus].label
+                      : onToggle                ? tr(StrId::BTN_SELECT)
+                      : pairing || busy         ? nullptr
+                      : visCount > 0            ? tr(StrId::BTN_CONNECT)
+                      : scanning                ? nullptr
+                                                : tr(StrId::SCAN);   // nothing to connect to: Select scans
+  setListHints(tr(StrId::BACK), enter);
 
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }
 
 // Settings > Editor > My words: the words added with "Add to dictionary" (/.config/microslate/dictionary.txt), each one
@@ -1994,7 +2167,7 @@ void drawMyWords(GfxRenderer& renderer, HalGPIO& gpio) {
 
   if (myWordsRemovePending && count > 0) {
     drawConfirmPrompt(renderer, tc, g, "Remove this word?", spellsvc::ownWord(myWordsSel),
-                      "Spellcheck will mark it again.", "Remove");
+                      "Spellcheck will mark it again.", tr(StrId::BTN_REMOVE));
     return;
   }
 
@@ -2017,7 +2190,8 @@ void drawMyWords(GfxRenderer& renderer, HalGPIO& gpio) {
 
   const BarButton bar[4] = {{"Back", true}, {"Remove", count > 0}, {nullptr, false}, {nullptr, false}};
   drawButtonBar(renderer, bar, tc, barFocus);
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  setListHints(tr(StrId::BACK), count > 0 ? tr(StrId::BTN_REMOVE) : nullptr);
+  present(renderer);
 }
 
 void drawPairedKeyboardsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
@@ -2081,8 +2255,10 @@ void drawPairedKeyboardsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
     {tr(StrId::FORGET), count > 0},
   };
   drawButtonBar(renderer, bar, tc, barFocus);
+  if (barFocus >= 0) setListHints(tr(StrId::BACK), bar[barFocus].label);
+  else setListHints(tr(StrId::BACK), count > 0 ? tr(StrId::BTN_CONNECT) : nullptr);
 
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }
 
 // What a layout slot types, for the editor: "z", "space", "´  accent", "empty", or the code
@@ -2135,7 +2311,8 @@ void drawLayoutEditor(GfxRenderer& renderer, HalGPIO& gpio) {
     const BarButton bar[4] = {{"Back", true}, {"Reset all", changed > 0}, {nullptr, false}, {nullptr, false}};
     const int focus = (uiBarFocus >= 0 && ((uiBarMask() >> uiBarFocus) & 1)) ? uiBarFocus : -1;
     drawButtonBar(renderer, bar, tc, focus);
-    renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+    setHints(tr(StrId::BACK), nullptr);   // the next key pressed on the keyboard is the one to change
+    present(renderer);
     return;
   }
 
@@ -2194,11 +2371,13 @@ void drawLayoutEditor(GfxRenderer& renderer, HalGPIO& gpio) {
   if (layoutEdEntry) {
     const BarButton bar[4] = {{"Cancel", true}, {"Save", true}, {nullptr, false}, {nullptr, false}};
     drawButtonBar(renderer, bar, tc, -1);
+    setHints(tr(StrId::CANCEL), tr(StrId::BTN_SAVE));
   } else {
     const BarButton bar[4] = {{"Back", true}, {"Change", true}, {"Reset", true}, {nullptr, false}};
     drawButtonBar(renderer, bar, tc, barFocus);
+    setListHints(tr(StrId::BACK), tr(StrId::BTN_CHANGE));
   }
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }
 
 // Helper: draw signal strength indicator (1-4 bars)
@@ -2295,6 +2474,55 @@ static void drawCodeEntry(GfxRenderer& renderer, const cloud::ScreenModel& m, in
     seg[take] = '\0';
     drawClippedText(renderer, FONT_UI, tx + 10, ty + 6 + row * rowH, seg, tw - 14, tc);
     pos += take;
+  }
+}
+
+// The cloud screen's bar words (sync/cloud_service.cpp) in the UI language, for the button hints.
+static const char* cloudBarWord(const char* w) {
+  static const struct {
+    const char* en;
+    StrId id;
+  } kWords[] = {{"Back", StrId::BACK},           {"Cancel", StrId::CANCEL},          {"Connect", StrId::BTN_CONNECT},
+                {"Type code", StrId::BTN_TYPE_CODE}, {"Sync now", StrId::BTN_SYNC_NOW}, {"Sign out", StrId::BTN_SIGN_OUT}};
+  if (!w) return nullptr;
+  for (const auto& k : kWords)
+    if (strcmp(w, k.en) == 0) return tr(k.id);
+  return nullptr;
+}
+
+// X4: what Back and Select (and Up/Down on a list) do on each step of the Sync screen.
+static void setSyncHints(SyncState state) {
+  const char* yes = tr(StrId::BTN_YES);
+  const char* no = tr(StrId::BTN_NO);
+  switch (state) {
+    case SyncState::SCANNING: setHints(tr(StrId::CANCEL), nullptr); break;
+    case SyncState::NETWORK_LIST:
+      if (getNetworkCount() > 0) setListHints(tr(StrId::BACK), tr(StrId::BTN_SELECT));
+      else setHints(tr(StrId::BACK), nullptr);
+      break;
+    case SyncState::PASSWORD_ENTRY: setHints(tr(StrId::CANCEL), tr(StrId::BTN_CONNECT)); break;
+    case SyncState::CONNECTING:
+      setHints(tr(wifiAutoConnecting() ? StrId::BTN_OTHER_NETWORK : StrId::CANCEL), nullptr);
+      break;
+    case SyncState::CLOUD: {
+      const cloud::ScreenModel& m = cloud::screenModel();
+      // The cloud list picks with Select; the sign-out question (Sign out on the bar's last button) confirms with it.
+      const bool signOutAsk = !m.bar[1] && !m.bar[2] && m.bar[3] && strcmp(m.bar[3], "Sign out") == 0;
+      const char* enter = m.rowCount > 0 ? tr(StrId::BTN_SELECT) : cloudBarWord(signOutAsk ? m.bar[3] : m.bar[1]);
+      if (m.rowCount > 0) setListHints(cloudBarWord(m.bar[0]), enter);
+      else setHints(cloudBarWord(m.bar[0]), enter);
+      break;
+    }
+    case SyncState::CONNECT_FAILED: setHints(tr(StrId::BACK), tr(StrId::TRY_AGAIN)); break;
+    case SyncState::SAVE_PROMPT:
+      if (wifiSaveProblem()) {   // any of them goes on
+        const char* go = tr(StrId::BTN_CONTINUE);
+        setHints(go, go, go, go);
+        break;
+      }
+      setHints(no, yes, yes, no);   // Up is Yes, Down is No
+      break;
+    case SyncState::FORGET_PROMPT: setHints(no, yes, yes, no); break;
   }
 }
 
@@ -2469,7 +2697,8 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
   }
 
   drawButtonBar(renderer, bar, tc, -1);
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  if (HINTS) setSyncHints(state);
+  present(renderer);
 }
 
 // ---------------------------------------------------------------------------
@@ -2625,7 +2854,13 @@ void drawTransferScreen(GfxRenderer& renderer, HalGPIO& gpio) {
       break;
   }
 
-  if (CLASSIC) {
+  if (HINTS) {
+    // Select: the hotspot (or Try again); with no Wi-Fi, Down opens Wi-Fi settings.
+    const char* enter = v.phase == transfer::Phase::Failed ? tr(StrId::TRY_AGAIN)
+                        : bar[1].label                    ? tr(StrId::BTN_HOTSPOT)
+                                                          : nullptr;
+    setHints(tr(StrId::BACK), enter, nullptr, bar[2].label ? tr(StrId::BTN_WIFI) : nullptr);
+  } else if (CLASSIC) {
     // Button-only device: say what the two buttons do.
     char hint[96];
     if (bar[1].label && bar[2].label)
@@ -2638,7 +2873,7 @@ void drawTransferScreen(GfxRenderer& renderer, HalGPIO& gpio) {
   } else {
     drawButtonBar(renderer, bar, tc, -1);
   }
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }
 
 // Settings > Wi-Fi > Firmware update (src/update/fw_update): check, ask, progress, restart.
@@ -2717,7 +2952,10 @@ void drawFwUpdateScreen(GfxRenderer& renderer, HalGPIO& gpio) {
     clippedFillRect(renderer, bx, by, bw * v.pct / 100, bh, tc);
   }
 
-  if (CLASSIC) {
+  if (HINTS) {
+    setHints(bar[0].label ? tr(StrId::BACK) : nullptr,
+             v.phase == fwupdate::Phase::Available ? tr(StrId::BTN_INSTALL) : bar[1].label ? tr(StrId::TRY_AGAIN) : nullptr);
+  } else if (CLASSIC) {
     // Button-only device: say what the buttons do.
     char hint[64] = "";
     if (bar[1].label) snprintf(hint, sizeof(hint), "Select: %s    Back: Exit", bar[1].label);
@@ -2728,7 +2966,7 @@ void drawFwUpdateScreen(GfxRenderer& renderer, HalGPIO& gpio) {
   } else {
     drawButtonBar(renderer, bar, tc, -1);
   }
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }
 
 // Word-wraps `text` into `maxW` over at most `maxLines` lines from y; with `draw` false it only counts. Returns the
@@ -2827,7 +3065,8 @@ void drawReaderScreen(GfxRenderer& renderer, HalGPIO& gpio) {
     char question[48], subject[96];
     if (v.target < 0) {
       snprintf(question, sizeof(question), "Remove %s?", installedName ? installedName : "the reader");
-      drawConfirmPrompt(renderer, tc, g, question, "Books and reader settings on the SD card stay.", nullptr, "Remove");
+      drawConfirmPrompt(renderer, tc, g, question, "Books and reader settings on the SD card stay.", nullptr,
+                        tr(StrId::BTN_REMOVE));
       return;
     }
     const bool same = readers::installedIndex() == v.target;
@@ -2836,7 +3075,7 @@ void drawReaderScreen(GfxRenderer& renderer, HalGPIO& gpio) {
       snprintf(question, sizeof(question), "%s is installed", targetName);
       if (*tag) snprintf(subject, sizeof(subject), "Release %s.", tag);
       else snprintf(subject, sizeof(subject), "%s", readers::blurb(v.target));
-      drawConfirmPrompt(renderer, tc, g, question, subject, "Looks for a newer version over Wi-Fi.", "Update");
+      drawConfirmPrompt(renderer, tc, g, question, subject, "Looks for a newer version over Wi-Fi.", tr(StrId::BTN_UPDATE));
       return;
     }
     snprintf(question, sizeof(question), "Install %s?", targetName);
@@ -2846,7 +3085,7 @@ void drawReaderScreen(GfxRenderer& renderer, HalGPIO& gpio) {
                       readers::saved(v.target)
                           ? "Uses the copy on the SD card, or a newer download."
                           : "Downloads about 5.5 MB and keeps a copy on the SD card.",
-                      "Install");
+                      tr(StrId::BTN_INSTALL));
     return;
   }
   if (v.phase == readers::Phase::KeepCopy) {   // after Remove
@@ -2854,8 +3093,8 @@ void drawReaderScreen(GfxRenderer& renderer, HalGPIO& gpio) {
     snprintf(question, sizeof(question), "Delete %s from the SD card?", targetName);
     snprintf(warning, sizeof(warning), "A %.1f MB copy. Deleting it cannot be undone.",
              readers::savedBytes(v.target) / 1048576.0);
-    drawConfirmPrompt(renderer, tc, g, question, "Keep it to install again without a download.", warning, "Delete",
-                      nullptr, "Keep");
+    drawConfirmPrompt(renderer, tc, g, question, "Keep it to install again without a download.", warning,
+                      tr(StrId::DELETE), nullptr, tr(StrId::BTN_KEEP));
     return;
   }
 
@@ -2864,7 +3103,10 @@ void drawReaderScreen(GfxRenderer& renderer, HalGPIO& gpio) {
     drawReaderCards(renderer, tc, v.sel);
     if (installedName) bar[3] = {"Remove", true};
     drawButtonBar(renderer, bar, tc, -1);
-    renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+    const char* prev = tr(StrId::BTN_PREV);
+    const char* next = tr(StrId::BTN_NEXT);
+    setHints(tr(StrId::BACK), tr(StrId::BTN_SELECT), prev, next, prev, next);
+    present(renderer);
     return;
   }
 
@@ -2958,17 +3200,24 @@ void drawReaderScreen(GfxRenderer& renderer, HalGPIO& gpio) {
     clippedFillRect(renderer, bx, by, bw * v.pct / 100, bh, tc);
   }
   drawButtonBar(renderer, bar, tc, -1);
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  setHints(bar[0].label ? tr(StrId::BACK) : nullptr,
+           v.phase == readers::Phase::TooOld ? tr(StrId::BTN_UPDATE) : bar[1].label ? tr(StrId::TRY_AGAIN) : nullptr);
+  present(renderer);
 }
 
-// Centered notice, used while the notes list waits for OneDrive.
-void drawCloudNotice(GfxRenderer& renderer, HalGPIO& gpio, const char* text, const char* sub) {
+// Centered full-screen notice (OneDrive wait, unreadable or too-large note, SD card, radio, Wi-Fi).
+void drawCloudNotice(GfxRenderer& renderer, HalGPIO& gpio, const char* text, const char* sub, bool notesHints) {
   renderer.clearScreen();
   const int sw = renderer.getScreenWidth();
   const int sh = renderer.getScreenHeight();
   const bool tc = !darkMode;
   if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
   drawScreenHeader(renderer, gpio, tr(StrId::NOTES), tc);
+  // Notes list only: a sync wait cancels with Back; a note too large, any key.
+  if (HINTS && notesHints) {
+    if (cloud::browseHoldActive()) setHints(tr(StrId::CANCEL), nullptr);
+    else setHints(tr(StrId::BACK), tr(StrId::BTN_OK));
+  }
   const int lh = renderer.getLineHeight(LIST_FONT_L);
   drawClippedText(renderer, LIST_FONT_L, 20, sh / 2 - lh, text, sw - 40, tc, EpdFontFamily::BOLD);
   // sub may hold several lines separated by '\n'.
@@ -2983,5 +3232,5 @@ void drawCloudNotice(GfxRenderer& renderer, HalGPIO& gpio, const char* text, con
     y += lhSub + 4;
     s = nl ? nl + 1 : s + n;
   }
-  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+  present(renderer);
 }

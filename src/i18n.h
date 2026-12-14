@@ -385,7 +385,42 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(WIFI_KB_BUSY,        "Keyboard busy: retry", "키보드 연결 중") \
   X(WIFI_FAILED,         "Wi-Fi did not start", "Wi-Fi를 켜지 못했습니다") \
   X(WIFI_FAILED_RESTART, "Restarting to free its memory.", "메모리를 되찾으려고 다시 시작합니다.") \
-  X(WAITING_KEYBOARD,    "Waiting for the keyboard...", "키보드 연결을 기다리는 중...")
+  X(WAITING_KEYBOARD,    "Waiting for the keyboard...", "키보드 연결을 기다리는 중...") \
+  /* X4 front-button hints: four cells along the buttons (ui_renderer.cpp, drawButtonHints) */ \
+  X(BTN_SELECT,       "Select", "선택") \
+  X(BTN_UP,           "Up", "위") \
+  X(BTN_DOWN,         "Down", "아래") \
+  X(BTN_PREV,         "Prev", "이전") \
+  X(BTN_NEXT,         "Next", "다음") \
+  X(BTN_PREV_TAB,     "Prev tab", "이전 탭") \
+  X(BTN_NEXT_TAB,     "Next tab", "다음 탭") \
+  X(BTN_OPEN,         "Open", "열기") \
+  X(BTN_NEW_NOTE,     "New note", "새 노트") \
+  X(BTN_TICK,         "Tick", "표시") \
+  X(BTN_DELETE_N_FMT, "Del %d", "삭제 %d") \
+  X(BTN_CHANGE,       "Change", "바꾸기") \
+  X(BTN_PREFER,       "Prefer", "먼저 연결") \
+  X(BTN_CONNECT,      "Connect", "연결") \
+  X(BTN_USE,          "Use", "사용") \
+  X(BTN_VIEW,         "View", "보기") \
+  X(BTN_REMOVE,       "Remove", "지우기") \
+  X(BTN_SAVE,         "Save", "저장") \
+  X(BTN_FORMAT,       "Format", "형식") \
+  X(BTN_CLOSE,        "Close", "닫기") \
+  X(BTN_OK,           "OK", "확인") \
+  X(BTN_YES,          "Yes", "예") \
+  X(BTN_NO,           "No", "아니요") \
+  X(BTN_CONTINUE,     "Continue", "계속") \
+  X(BTN_OTHER_NETWORK, "Other", "다른 Wi-Fi") \
+  X(BTN_TYPE_CODE,    "Type code", "코드 입력") \
+  X(BTN_SYNC_NOW,     "Sync now", "동기화") \
+  X(BTN_SIGN_OUT,     "Sign out", "로그아웃") \
+  X(BTN_INSTALL,      "Install", "설치") \
+  X(BTN_UPDATE,       "Update", "업데이트") \
+  X(BTN_KEEP,         "Keep", "남기기") \
+  X(BTN_HOTSPOT,      "Hotspot", "핫스팟") \
+  X(BTN_WIFI,         "Wi-Fi", "Wi-Fi") \
+  X(BTN_HOLD_GUIDE,   "Hold Select: pick notes to delete", "선택 길게 누르기: 삭제할 노트 고르기")
 
 enum class StrId : uint16_t {
 #define I18N_ENUM(id, en, ko) id,

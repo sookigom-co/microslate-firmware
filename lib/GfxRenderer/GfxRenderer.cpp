@@ -5,8 +5,8 @@
 void GfxRenderer::insertFont(const int fontId, EpdFontFamily font) { fontMap.insert({fontId, font}); }
 
 void GfxRenderer::rotateCoordinates(const int x, const int y, int* rotatedX, int* rotatedY) const {
-  // The usable panel area: the full panel less the inset on each side (setPanelInset()).
-  const int w = HalDisplay::DISPLAY_WIDTH - 2 * insetX;
+  // The usable panel area: the full panel less the inset on each side (setPanelInset()) and the button band.
+  const int w = HalDisplay::DISPLAY_WIDTH - 2 * insetX - bandX;
   const int h = HalDisplay::DISPLAY_HEIGHT - 2 * insetY;
   switch (orientation) {
     case Portrait: {
@@ -670,7 +670,7 @@ int GfxRenderer::getScreenWidth() const {
     case LandscapeClockwise:
     case LandscapeCounterClockwise:
       // 800px wide in landscape logical coordinates
-      return HalDisplay::DISPLAY_WIDTH - 2 * insetX;
+      return HalDisplay::DISPLAY_WIDTH - 2 * insetX - bandX;
   }
   return HalDisplay::DISPLAY_HEIGHT - 2 * insetY;
 }
@@ -680,13 +680,13 @@ int GfxRenderer::getScreenHeight() const {
     case Portrait:
     case PortraitInverted:
       // 800px tall in portrait logical coordinates
-      return HalDisplay::DISPLAY_WIDTH - 2 * insetX;
+      return HalDisplay::DISPLAY_WIDTH - 2 * insetX - bandX;
     case LandscapeClockwise:
     case LandscapeCounterClockwise:
       // 480px tall in landscape logical coordinates
       return HalDisplay::DISPLAY_HEIGHT - 2 * insetY;
   }
-  return HalDisplay::DISPLAY_WIDTH - 2 * insetX;
+  return HalDisplay::DISPLAY_WIDTH - 2 * insetX - bandX;
 }
 
 int GfxRenderer::getSpaceWidth(const int fontId) const {
