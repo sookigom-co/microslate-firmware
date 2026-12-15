@@ -1,5 +1,5 @@
 #pragma once
-// HTTPS helpers shared by the firmware update and the reader install (src/update): one connection with the root
+// HTTPS helpers for the reader install (src/update/readers): one connection with the root
 // certificates, timeouts, and GETs that report GitHub's redirects instead of following them.
 
 #include "../config.h"

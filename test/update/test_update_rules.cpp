@@ -1,4 +1,4 @@
-// Host tests for the update rules (Check for updates, reader releases on the SSD2677 Sticky).
+// Host tests for the update rules (reader releases on the SSD2677 Sticky).
 // Run with: sh test/update/run-on-hinton.sh
 #include "update_rules.h"
 
@@ -32,34 +32,6 @@ static void testTagNumber() {
   CHECK(tagNumber("v3.-1.0") == 0);
 }
 
-static void testCheckDue() {
-  const uint32_t t = 1795000000u;   // 2026-11
-  CHECK(checkDue(t, 0, 0));                        // never checked
-  CHECK(!checkDue(t, t - 3600, 0));                // an hour ago
-  CHECK(!checkDue(t, t - kDueS + 1, 0));
-  CHECK(checkDue(t, t - kDueS, 0));                // 20 hours ago: the next morning's first wake
-  CHECK(checkDue(t, t - 23 * 3600 - 50 * 60, 0));  // yesterday at 8:00, now 7:50
-  CHECK(checkDue(t, t + 3600, 0));                 // the clock went back
-  CHECK(checkDue(1000, t, 0));                     // the clock is not set: the check sets it
-  CHECK(checkDue(1735689600u, t, 0));              // 2025-01-01: not set either
-  CHECK(!checkDue(t, 0, t - 600));                 // failed 10 minutes ago: wait
-  CHECK(!checkDue(t, t - 2 * kDueS, t - kRetryS + 1));
-  CHECK(checkDue(t, t - 2 * kDueS, t - kRetryS));  // an hour after a failed try
-  CHECK(!checkDue(t, t - 3600, t - 2 * kRetryS));  // an old failure does not make it due
-  CHECK(checkDue(t, 0, t + 600));                  // a failure "in the future" (clock went back) is ignored
-}
-
-static void testFirmwareNewer() {
-  CHECK(firmwareNewer("3.0.6", "3.0.5"));
-  CHECK(firmwareNewer("v3.0.10", "3.0.9"));
-  CHECK(!firmwareNewer("3.0.5", "3.0.5"));   // that version runs: no notice
-  CHECK(!firmwareNewer("3.0.4", "3.0.5"));
-  CHECK(firmwareNewer("3.0.6", "3.0.5-ko.1"));
-  CHECK(!firmwareNewer("3.0.5", "3.0.5-ko.1"));   // the Korean build counts as its base version
-  CHECK(!firmwareNewer("", "3.0.5"));
-  CHECK(!firmwareNewer("junk", "3.0.5"));
-}
-
 static void testReaderFitsScreen() {
   // Older Sticky (SSD1677): anything goes.
   CHECK(readerFitsScreen("crossink", "v1.6.1-ms1", false));
@@ -79,8 +51,6 @@ static void testReaderFitsScreen() {
 
 int main() {
   testTagNumber();
-  testCheckDue();
-  testFirmwareNewer();
   testReaderFitsScreen();
   printf("%d checks, %d failed\n", g_checks, g_fail);
   return g_fail ? 1 : 0;

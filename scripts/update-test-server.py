@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Test-only stand-in for GitHub releases, for the firmware update (Settings > Wi-Fi > Firmware update).
+"""Test-only stand-in for GitHub releases, for the reader install (Settings > Wi-Fi > Reader).
 
-A debug build made with -DMS_UPDATE_REPO=\\"http://<this machine>:<port>\\" asks this server instead of GitHub. It
-answers as github.com does: /releases/latest redirects to /releases/tag/<tag>, /releases/latest/download/<file>
+It answers as github.com does: /releases/latest redirects to /releases/tag/<tag>, /releases/latest/download/<file>
 to /releases/download/<tag>/<file>, and that redirects to the file (404 when the folder has no such file). Anything
-before "releases" in the path is ignored, so one server also stands in for the readers' repos (a debug build made
+before "releases" in the path is ignored, so one server stands in for the readers' repos (a debug build made
 with -DMS_READER_HOST=\\"http://<this machine>:<port>\\" asks for /<repo>/releases/latest/download/<id>-<device>.bin).
 Plain HTTP, so only debug builds accept it.
 
-    python3 update-test-server.py --tag v3.0.1 --dir <folder with microslate-<device>-v3.0.1.bin> [--port 8765]
+    python3 update-test-server.py --tag v2.0.0-ms1 --dir <folder with <id>-<device>.bin> [--port 8765]
 """
 import argparse
 import http.server

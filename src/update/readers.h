@@ -3,8 +3,8 @@
 // table; the writer can install one reader, CrossPoint or CrossInk, into the other slot from its GitHub release
 // (Josh-writes/crosspoint-microslate, Josh-writes/crossink-microslate: <id>-<device>.bin). The installed reader then
 // appears in the main menu under its own name, and its home screen has a "MicroSlate" entry back
-// (src/microslate_switch.h, shared with the readers). A MicroSlate update writes over the reader; the new version
-// brings the same reader back after the restart.
+// (src/microslate_switch.h, shared with the readers). This build has no Wi-Fi update of its own, but an older build
+// that updates to it over Wi-Fi writes over the reader; this build then brings the same reader back after the restart.
 // Every downloaded reader is also saved on the SD card (/.config/microslate/readers). Installing it again (a swap back,
 // Reinstall, or after a MicroSlate update) uses that copy unless GitHub has a newer release, and without Wi-Fi.
 // The reader's first sector is written last, so an interrupted download never leaves a reader that looks installed.
@@ -57,8 +57,7 @@ void openInstalled();       // boots the reader; returns only on failure, or wit
 
 void settingValue(char* out, size_t n);   // the Settings row: "CrossInk", "None", "Reinstall CrossInk"
 void open();                              // the Settings row: the list
-void boot();                              // once in setup(): resumes the reinstall after a MicroSlate update
-void beforeMicroSlateUpdate();            // fw_update, when Install is tapped (before the reader is written over)
+void boot();                              // once in setup(): resumes the reinstall flagged by an older build's update
 void key(uint8_t keyCode);                // arrows move, Enter or 1 / 2 asks, Delete asks to remove, Esc back
 void loop();                              // every main loop
 const View& view();

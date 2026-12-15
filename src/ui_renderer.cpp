@@ -13,10 +13,8 @@
 #include "keyboard_layout.h"
 #include "transfer/transfer_rules.h"
 #include "transfer/transfer_service.h"
-#include "update/fw_update.h"
 #include "update/reader_logos.h"
 #include "update/readers.h"
-#include "update/update_notice.h"
 #include "sleep/sleep_screen.h"
 #include "input_handler.h"   // the editor menu and SD warning state
 #include <Utf8.h>
@@ -768,8 +766,6 @@ void drawMainMenu(GfxRenderer& renderer, HalGPIO& gpio) {
     char syncing[40];
     snprintf(syncing, sizeof(syncing), tr(StrId::CLOUD_SYNCING_FMT), cloud::providerName());
     drawRightText(renderer, FONT_SMALL, sw - 14, statusY, syncing, !darkMode);
-  } else if (updnotice::footer()[0]) {   // Check for updates found one (Settings > Wi-Fi has the rows)
-    drawRightText(renderer, FONT_SMALL, sw - 14, statusY, updnotice::footer(), !darkMode);
   }
 
   setListHints(nullptr, tr(StrId::BTN_SELECT));
@@ -1909,7 +1905,7 @@ void drawSettingsMenu(GfxRenderer& renderer, HalGPIO& gpio) {
     if (val[0]) drawRightText(renderer, LIST_FONT_B, cw - 24, ty, val, ink, EpdFontFamily::BOLD);
   }
   drawScrollbar(renderer, tc, g, LIST_ROW_PITCH, start, rows);
-  // Under the last row (Add a network, Firmware update, Reader, Check for updates), when there is room.
+  // Under the last row (Add a network, Reader), when there is room.
   if (settingsTab == kSettingsTabWifi && wifiSavedCount() == 0 && g.rows > rows) {
     drawClippedText(renderer, FONT_UI, 20, g.top + rows * LIST_ROW_PITCH + 14,
                     tr(StrId::NO_SAVED_NETWORKS), sw - 40, tc);
@@ -2867,99 +2863,6 @@ void drawTransferScreen(GfxRenderer& renderer, HalGPIO& gpio) {
       snprintf(hint, sizeof(hint), tr(StrId::HINT_SELECT_DOWN_EXIT_FMT), bar[1].label, bar[2].label);
     else if (bar[1].label) snprintf(hint, sizeof(hint), tr(StrId::HINT_SELECT_EXIT_FMT), bar[1].label);
     else snprintf(hint, sizeof(hint), "%s", tr(StrId::HINT_BACK_EXIT));
-    const int top2 = barTopY(renderer);
-    clippedLine(renderer, 5, top2 - 3, sw - 5, top2 - 3, tc);
-    drawClippedText(renderer, FONT_SMALL, 10, top2 + (BAR_H - renderer.getLineHeight(FONT_SMALL)) / 2, hint, sw - 20, tc);
-  } else {
-    drawButtonBar(renderer, bar, tc, -1);
-  }
-  present(renderer);
-}
-
-// Settings > Wi-Fi > Firmware update (src/update/fw_update): check, ask, progress, restart.
-void drawFwUpdateScreen(GfxRenderer& renderer, HalGPIO& gpio) {
-  renderer.clearScreen();
-  const int sw = renderer.getScreenWidth();
-  const int sh = renderer.getScreenHeight();
-  const bool tc = !darkMode;
-  if (darkMode) clippedFillRect(renderer, 0, 0, sw, sh, true);
-  drawScreenHeader(renderer, gpio, tr(StrId::SET_FW_UPDATE), tc);
-
-  const fwupdate::View& v = fwupdate::view();
-  const int top = HDR_H + (CLASSIC ? 8 : 16);
-  const int lhL = renderer.getLineHeight(LIST_FONT_L);
-  const int lhB = renderer.getLineHeight(LIST_FONT_B);
-  const int y2 = top + lhL + 12;
-  const int y3 = y2 + lhB + 10;
-  BarButton bar[4] = {{"Back", true}, {nullptr, false}, {nullptr, false}, {nullptr, false}};
-  char title[64], line[96];
-  title[0] = line[0] = '\0';
-  snprintf(line, sizeof(line), tr(StrId::HAS_VERSION_FMT), fwupdate::version());
-
-  switch (v.phase) {
-    case fwupdate::Phase::Connecting: snprintf(title, sizeof(title), "Connecting to Wi-Fi..."); break;
-    case fwupdate::Phase::Checking: snprintf(title, sizeof(title), "Checking for updates..."); break;
-    case fwupdate::Phase::NoWifi:
-      snprintf(title, sizeof(title), "No Wi-Fi");
-      snprintf(line, sizeof(line), "%s", v.message);
-      bar[1] = {"Try again", true};
-      break;
-    case fwupdate::Phase::UpToDate:
-      snprintf(title, sizeof(title), "%s", tr(StrId::NO_UPDATE));
-      drawClippedText(renderer, LIST_FONT_B, 20, y3, v.message, sw - 40, tc);
-      break;
-    case fwupdate::Phase::Available:
-      snprintf(title, sizeof(title), "Version %s is available", v.latest);
-      drawClippedText(renderer, LIST_FONT_B, 20, y3, "Notes and settings stay as they are.", sw - 40, tc);
-      drawClippedText(renderer, LIST_FONT_B, 20, y3 + lhB + 10, "It takes a minute or two, then the MicroSlate restarts.",
-                      sw - 40, tc);
-      if (readers::installed()) {   // the update writes over the reader (dual boot)
-        char back[96];
-        snprintf(back, sizeof(back), "%s is downloaded again after the restart.", readers::installed());
-        drawClippedText(renderer, LIST_FONT_B, 20, y3 + 2 * (lhB + 10), back, sw - 40, tc);
-      }
-      bar[1] = {"Install", true};
-      break;
-    case fwupdate::Phase::Installing:
-      snprintf(title, sizeof(title), "Installing %s...  %d%%", v.latest, v.pct);
-      snprintf(line, sizeof(line), "Keep the MicroSlate on until it restarts.");
-      break;
-    case fwupdate::Phase::Done:
-      snprintf(title, sizeof(title), "Version %s installed", v.latest);
-      snprintf(line, sizeof(line), "Restarting...");
-      bar[0] = {nullptr, false};
-      break;
-    case fwupdate::Phase::Failed:
-      snprintf(title, sizeof(title), "The update did not work");
-      snprintf(line, sizeof(line), "%s", v.message);
-      drawClippedText(renderer, LIST_FONT_B, 20, y3, "The MicroSlate still runs the version it had.", sw - 40, tc);
-      bar[1] = {"Try again", true};
-      break;
-    default:
-      break;
-  }
-  if (v.phase == fwupdate::Phase::Installing) bar[0] = {nullptr, false};   // no way out mid-install
-  drawClippedText(renderer, LIST_FONT_L, 20, top, title, sw - 40, tc, EpdFontFamily::BOLD);
-  drawClippedText(renderer, LIST_FONT_B, 20, y2, line, sw - 40, tc);
-
-  if (v.phase == fwupdate::Phase::Installing) {   // progress bar
-    const int bx = 20, bw = sw - 40, bh = 18;
-    const int by = y3 + 10;
-    clippedLine(renderer, bx, by, bx + bw, by, tc);
-    clippedLine(renderer, bx, by + bh, bx + bw, by + bh, tc);
-    clippedLine(renderer, bx, by, bx, by + bh, tc);
-    clippedLine(renderer, bx + bw, by, bx + bw, by + bh, tc);
-    clippedFillRect(renderer, bx, by, bw * v.pct / 100, bh, tc);
-  }
-
-  if (HINTS) {
-    setHints(bar[0].label ? tr(StrId::BACK) : nullptr,
-             v.phase == fwupdate::Phase::Available ? tr(StrId::BTN_INSTALL) : bar[1].label ? tr(StrId::TRY_AGAIN) : nullptr);
-  } else if (CLASSIC) {
-    // Button-only device: say what the buttons do.
-    char hint[64] = "";
-    if (bar[1].label) snprintf(hint, sizeof(hint), "Select: %s    Back: Exit", bar[1].label);
-    else if (bar[0].label) snprintf(hint, sizeof(hint), "%s", tr(StrId::HINT_BACK_EXIT));
     const int top2 = barTopY(renderer);
     clippedLine(renderer, 5, top2 - 3, sw - 5, top2 - 3, tc);
     drawClippedText(renderer, FONT_SMALL, 10, top2 + (BAR_H - renderer.getLineHeight(FONT_SMALL)) / 2, hint, sw - 20, tc);

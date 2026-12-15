@@ -442,11 +442,6 @@ static const Slot kSlots[] = {
     {StrId::NAME_FMT, UI, false, kJoinText, 370, kHotspotName.c_str()},
     {StrId::OPEN_STEP, UI, true, kPageText, 370, nullptr},
     {StrId::OR_ADDRESS_FMT, SMALL, false, kPageText, 370, kIpCodeSmall.c_str()},
-    // Firmware update, as the X4 shows it.
-    {StrId::SET_FW_UPDATE, SMALL, true, P - 90, L - 90, nullptr},
-    {StrId::NO_UPDATE, UI, true, P - 40, L - 40, nullptr},
-    {StrId::HAS_VERSION_FMT, UI, false, P - 40, L - 40, "3.10.10-ko.99"},
-    {StrId::UPDATES_LATER, UI, false, P - 40, L - 40, nullptr},
     // Sleep screen setting (drawSleepPictures): header, note (sw - 40), preview band (bold, sw - 24), rows.
     {StrId::SLEEP_SCREEN, SMALL, true, P - 90, L - 90, nullptr},
     {StrId::SLEEP_CHECKED_SHOWS, UI, false, P - 40, L - 40, nullptr},
@@ -495,7 +490,6 @@ static const Row kRows[] = {
     {StrId::SET_LANGUAGE, StrId::COUNT, "English"},
     {StrId::SET_WORD_COUNT, StrId::HIDDEN, nullptr},
     {StrId::SET_FOCUS_MODE, StrId::VALUE_OFF, nullptr},
-    {StrId::SET_FW_UPDATE, StrId::COUNT, ""},
     {StrId::ADD_NETWORK_ROW, StrId::COUNT, ""},
 };
 
@@ -508,19 +502,6 @@ static void testRows() {
       if (w > sw - 14 - 62) printf("  too wide: row %s is %d px in %d\n", kIds[static_cast<int>(r.label)], w, sw - 76);
       CHECK(w <= sw - 14 - 62);
     }
-  }
-}
-
-// The longest version name planned (3.10.10-ko.99) fits the update screen line and the settings row in both languages.
-static void testVersionFits() {
-  const char* version = "3.10.10-ko.99";
-  for (Language lang : {Language::ENGLISH, Language::KOREAN}) {
-    const int line = textWidth(UI, false, expand(trIn(lang, StrId::HAS_VERSION_FMT), version));
-    const int row = textWidth(UI, false, trIn(lang, StrId::SET_FW_UPDATE)) + textWidth(UI, true, std::string("v") + version);
-    printf("version %s: line %d px in %d, row %d px in %d\n", lang == Language::KOREAN ? "ko" : "en", line, P - 40, row,
-           P - 14 - 62);
-    CHECK(line <= P - 40);
-    CHECK(row <= P - 14 - 62);
   }
 }
 
@@ -828,10 +809,6 @@ static const Buf kBufs[] = {
     {StrId::HINT_BACK_EXIT, 64, 0, 0},
     {StrId::ALL_NOTES, 44, 0, 0},
     {StrId::SLEEP_PICTURE, 44, 0, 0},
-    // Firmware update: title[64], line[96], message[96]
-    {StrId::NO_UPDATE, 64, 0, 0},
-    {StrId::HAS_VERSION_FMT, 96, 16, 0},
-    {StrId::UPDATES_LATER, 96, 0, 0},
     // Sleep: top[96] (a picture label, 12 bytes); sleep_rules.cpp: pictureLabel buf[32]
     {StrId::SLEEP_DELETE_KEYS_FMT, 96, 12, 0},
     {StrId::SLEEP_IN_USE_FMT, 96, 12, 0},
@@ -990,7 +967,7 @@ static void testRadioNotes() {
     // The header note sits left of the battery (drawHeaderNote): the Wi-Fi screens' titles stay whole beside it, and
     // the main menu's keyboard status line (sw - 19) holds it too.
     for (StrId note : {StrId::KB_OFF_WIFI, StrId::WIFI_LOW_MEMORY, StrId::WIFI_KB_BUSY}) {
-      for (StrId title : {StrId::SYNC, StrId::ADD_WIFI, StrId::TRANSFER, StrId::ADD_A_PICTURE, StrId::SET_FW_UPDATE}) {
+      for (StrId title : {StrId::SYNC, StrId::ADD_WIFI, StrId::TRANSFER, StrId::ADD_A_PICTURE}) {
         const int room = P - 90 - (w(SMALL, false, note) + 12);
         if (w(SMALL, true, title) > room) printf("  header: %s beside %s\n", kIds[(int)title], kIds[(int)note]);
         CHECK(w(SMALL, true, title) <= room);
@@ -1060,7 +1037,6 @@ int main() {
   testCodeEntry();
   testSdWarning();
   testRows();
-  testVersionFits();
   testBuffers();
   testSharedLines();
   testLineCounts();

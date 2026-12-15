@@ -7,7 +7,6 @@
 #include "wifi_sync.h"
 #include "keyboard_layout.h"
 #include "transfer/transfer_service.h"
-#include "update/fw_update.h"
 #include "update/readers.h"
 #include "sleep/sleep_screen.h"
 #include "spell/spell_service.h"
@@ -1510,15 +1509,6 @@ static void dispatchEvent(const KeyEvent& event) {
         readers::key(barKey(event.keyCode - HID_KEY_BAR0, 0, HID_KEY_DELETE));
       else
         readers::key(event.keyCode);
-      break;
-
-    case UIState::FW_UPDATE:
-      // Bar: Back (Esc), then Install / Try again (Enter).
-      if (event.keyCode >= HID_KEY_BAR0 && event.keyCode < HID_KEY_BAR0 + 4)
-        fwupdate::key(barKey(event.keyCode - HID_KEY_BAR0, 0, 0));
-      else
-        fwupdate::key(event.keyCode);
-      screenDirty = true;
       break;
 
     case UIState::TRANSFER:
