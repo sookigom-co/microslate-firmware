@@ -132,7 +132,6 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(SET_LANGUAGE,        "Language (언어)", "언어 (Language)") \
   X(SET_WORD_COUNT,      "Word count",      "단어 수") \
   X(SET_FOCUS_MODE,      "Focus mode",      "집중 모드") \
-  X(SET_FW_UPDATE,       "Firmware update", "펌웨어 업데이트") \
   X(ADD_NETWORK_ROW,     "+  Add a network", "+  네트워크 추가") \
   X(ORIENT_PORTRAIT,     "Portrait",        "세로") \
   X(ORIENT_LAND_CW,      "Landscape CW",    "가로 시계") \
@@ -167,7 +166,6 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(SET_FRONTLIGHT,      "Frontlight",      "Frontlight") \
   X(SET_REFRESH,         "Refresh",         "Refresh") \
   X(SET_READER,          "Reader",          "Reader") \
-  X(SET_CHECK_UPDATES,   "Check for updates", "Check for updates") \
   /* bluetooth */ \
   X(BT_CONNECTED_KB,     "Connected to keyboard", "키보드에 연결됨") \
   X(BT_SCANNING,         "Scanning for devices", "기기 검색 중") \
@@ -365,10 +363,6 @@ static constexpr int LANGUAGE_COUNT = 2;
   X(WEB_PICTURE_SD,      "The MicroSlate could not store the picture (SD card).", "MicroSlate에 그림을 저장하지 못했습니다 (SD 카드).") \
   X(WEB_PICTURE_FOREIGN, "That is not a picture this page made. Reload the page and try again.", "이 페이지에서 만든 그림이 아닙니다. 페이지를 새로 고친 뒤 다시 하세요.") \
   X(WEB_PICTURES_FULL,   "The MicroSlate is full of pictures. Delete some on the device first.", "MicroSlate에 그림이 가득 찼습니다. 기기에서 먼저 몇 개를 지우세요.") \
-  /* firmware update */ \
-  X(NO_UPDATE,           "No update",       "업데이트 없음") \
-  X(HAS_VERSION_FMT,     "MicroSlate version %s", "MicroSlate 버전 %s") \
-  X(UPDATES_LATER,       "Updates for this device come with a later release.", "이 기기용 업데이트는 나중에 나옵니다.") \
   /* notices */ \
   X(NOTE_UNREADABLE,     "This note could not be read", "이 노트를 읽을 수 없습니다") \
   X(NOTE_UNREADABLE_SUB, "The SD card stopped before the end of the note.\nThe file has not been changed.\n\nPress any key to go back.", "노트를 읽는 중에 SD 카드가 멈췄습니다.\n파일은 바뀌지 않았습니다.\n\n아무 키나 누르면 돌아갑니다.") \

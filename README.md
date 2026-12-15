@@ -68,8 +68,7 @@ The easiest way is the browser installer at [typeslate.com/tools/microslate](htt
 (Chrome or Edge): pick your device and click Install. Settings, keyboards and sign-ins are kept.
 
 To flash by hand instead: back up your device first. Flash **the app only, at 0x10000**, so settings, keyboards and cloud sign-ins survive, and
-erase `otadata` so the device starts the app you flashed (after an update over Wi-Fi it may be running from its second
-app slot):
+erase `otadata` so the device starts the app you flashed (it may be running from its second app slot):
 
 ```bash
 esptool.py --chip esp32s3 --port <PORT> erase_region 0xE000 0x2000
@@ -79,7 +78,7 @@ esptool.py --chip esp32s3 --port <PORT> --baud 921600 write_flash 0x10000 micros
 The release files are on the [Releases](https://github.com/Josh-writes/microslate-firmware/releases) page:
 `microslate-sticky-*.bin`, `microslate-e1001-*.bin`, `microslate-x4pro-*.bin` and `microslate-x4c-*.bin`.
 
-Updates after that: **Settings > Wi-Fi > Firmware update** checks the latest release and installs it over Wi-Fi.
+This build has no update over Wi-Fi: flash each new version the same way.
 
 ### First steps
 
@@ -161,7 +160,7 @@ On the Sticky, X4 Pro and X4 Classic, **Settings > Wi-Fi > Reader** installs an 
 [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) or [CrossInk](https://github.com/uxjulia/CrossInk).
 It goes into the device's second app slot, so notes, settings and sign-ins stay as they are. The reader then appears on
 MicroSlate's main menu, and its home screen has MicroSlate to come back. MicroSlate keeps a copy of the reader on the SD
-card: swapping back, or the reader returning after a MicroSlate update, needs no download. **Update** on the installed
+card: swapping back, or reinstalling it, needs no download. **Update** on the installed
 reader's card fetches a newer release; Remove asks whether to keep the copy on the card.
 
 The readers come from MicroSlate's forks, changed only for dual boot:

@@ -6,8 +6,6 @@
 namespace updrules {
 namespace {
 
-constexpr uint32_t kClockSet = 1767225600u;   // 2026-01-01: an earlier wall clock has not been set
-
 struct MinReader {
   const char* id;
   const char* tag;   // the first release that drives the SSD2677
@@ -31,17 +29,6 @@ long long tagNumber(const char* tag) {
   if (strncmp(rest, "-ms", 3) == 0 && sscanf(rest + 3, "%d", &ms) != 1) ms = 0;
   if (ms < 0 || ms > 999) ms = 0;
   return a * 1000000000LL + b * 1000000LL + c * 1000LL + ms;
-}
-
-bool checkDue(uint32_t now, uint32_t last, uint32_t failed) {
-  if (now < kClockSet) return true;   // the clock is not set (X4 Pro after a power loss): the check sets it
-  if (failed && now >= failed && now - failed < kRetryS) return false;
-  return last == 0 || now < last || now - last >= kDueS;
-}
-
-bool firmwareNewer(const char* seen, const char* running) {
-  const long long s = tagNumber(seen);
-  return s > 0 && s > tagNumber(running);
 }
 
 bool readerFitsScreen(const char* id, const char* tag, bool ssd2677) {

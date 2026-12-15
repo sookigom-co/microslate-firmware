@@ -20,7 +20,6 @@ enum class UIState {
   TRANSFER,       // the Transfer screen: a phone or computer copies or downloads notes
   SLEEP_PICTURES, // the sleep pictures: list, preview, pin, delete, add from a phone
   MY_WORDS,       // the writer's own spellcheck words: list and remove (Settings > Editor)
-  FW_UPDATE,      // firmware update from the GitHub release (Settings > Wi-Fi)
   READER          // dual boot: install, swap or remove a reader (Settings > Wi-Fi > Reader)
 };
 
@@ -100,8 +99,7 @@ static constexpr unsigned long AUTO_SAVE_PARA_MIN_MS = 3000;   // Also save on a
 static constexpr unsigned long AUTO_SAVE_RETRY_MS    = 5000;   // After a failed autosave, the next try waits this long
 
 // --- Firmware version ---
-// The release tag is "v" + this (release.yml checks it). Settings > Wi-Fi > Firmware update compares it with the
-// latest GitHub release. A test build may set another version and MS_UPDATE_REPO (a test repository) with -D.
+// The release tag is "v" + this (release.yml checks it). A test build may set another version with -D.
 #ifndef MS_FIRMWARE_VERSION
 #define MS_FIRMWARE_VERSION "3.0.5-ko.1"
 #endif

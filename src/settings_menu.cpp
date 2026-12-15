@@ -9,9 +9,7 @@
 #include "keyboard_layout.h"
 #include "sleep/sleep_screen.h"
 #include "spell/spell_service.h"
-#include "update/fw_update.h"
 #include "update/readers.h"
-#include "update/update_notice.h"
 #include "wifi_sync.h"
 
 #include <cstdio>
@@ -163,18 +161,8 @@ void myWordsOpen() {
 
 void shortcutsOpen() { editorMenu = 2; }
 
-// Check for updates found a newer release: the row says so (the value column is short, so no full sentence).
-void updateValue(char* out, size_t n) {
-  if (updnotice::firmware()[0]) snprintf(out, n, "Update: v%s", updnotice::firmware());
-  else snprintf(out, n, "v%s", fwupdate::version());
-}
-void updateOpen() { fwupdate::open(); }
-
 void readerValue(char* out, size_t n) { readers::settingValue(out, n); }
 void readerOpen() { readers::open(); }
-
-void checkUpdatesValue(char* out, size_t n) { snprintf(out, n, "%s", updnotice::enabled ? "On" : "Off"); }
-void checkUpdatesStep(int) { updnotice::enabled = !updnotice::enabled; }
 
 // ---- The table ----
 
@@ -235,12 +223,8 @@ constexpr Setting kEditorMenu[] = {
     {StrId::SHORTCUTS, always, nullptr, nullptr, shortcutsOpen},
 };
 
-// The Wi-Fi tab's last row, under "+ Add a network".
-constexpr Setting kUpdate = {StrId::SET_FW_UPDATE, always, updateValue, nullptr, updateOpen};
-// Under it on devices with reader builds (dual boot).
+// The Wi-Fi tab's last row, under "+ Add a network", on devices with reader builds (dual boot).
 constexpr Setting kReader = {StrId::SET_READER, readers::supported, readerValue, nullptr, readerOpen};
-// The last row: the daily check (on by default; it only runs with a saved network).
-constexpr Setting kCheckUpdates = {StrId::SET_CHECK_UPDATES, fwupdate::supported, checkUpdatesValue, checkUpdatesStep, nullptr};
 
 struct Tab {
   StrId name;
@@ -268,9 +252,8 @@ int shownCount(const Setting* rows, int count) {
   return n;
 }
 
-// The Wi-Fi tab's rows are the saved networks and Add a network; only its last rows (Firmware update, Reader, Check
-// for updates) are Settings.
-constexpr const Setting* kWifiSettings[] = {&kUpdate, &kReader, &kCheckUpdates};
+// The Wi-Fi tab's rows are the saved networks and Add a network; only its last row (Reader) is a Setting.
+constexpr const Setting* kWifiSettings[] = {&kReader};
 
 const Setting* rowSetting(int tab, int row) {
   if (tab == kSettingsTabWifi) {
@@ -292,7 +275,7 @@ constexpr int kEditorMenuCount = static_cast<int>(sizeof(kEditorMenu) / sizeof(k
 const char* settingsTabName(int tab) { return (tab >= 0 && tab < kSettingsTabCount) ? tr(kTabs[tab].name) : ""; }
 
 int settingsTabRows(int tab) {
-  // Saved networks, Add a network, Firmware update (, Reader, Check for updates).
+  // Saved networks, Add a network (, Reader).
   if (tab == kSettingsTabWifi) {
     int n = wifiSavedCount() + 1;
     for (const Setting* s : kWifiSettings) n += s->shown() ? 1 : 0;

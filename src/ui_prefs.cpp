@@ -13,7 +13,6 @@
 #include "keyboard_layout.h"
 #include "sd_backup.h"
 #include "spell/spell_service.h"
-#include "update/update_notice.h"
 
 extern Orientation currentOrientation;
 extern bool darkMode;
@@ -52,7 +51,6 @@ const Pref kPrefs[] = {
     {"newMd", "newMd", 0, [] { return (uint8_t)newNotesMd; }, [](uint8_t v) { newNotesMd = v != 0; }},
     {"spell", "spell", 0, [] { return spellLang; }, [](uint8_t v) { spellLang = v; }},
     {"acorr", "acorr", 0, [] { return (uint8_t)autocorrectOn; }, [](uint8_t v) { autocorrectOn = v != 0; }},
-    {"updChk", "updChk", 1, [] { return (uint8_t)updnotice::enabled; }, [](uint8_t v) { updnotice::enabled = v != 0; }},
     {"hangul", "hangul", 0, [] { return (uint8_t)inputHangulModeStored(); }, [](uint8_t v) { inputSetHangulMode(v != 0); }},
     {"lang", "lang", 1, [] { return (uint8_t)getLanguage(); }, [](uint8_t v) { setLanguage(languageFromIndex(v)); }},
 };

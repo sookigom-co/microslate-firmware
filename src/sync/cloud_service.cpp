@@ -1,5 +1,4 @@
 #include "cloud_service.h"
-#include "../update/update_notice.h"
 
 #include "../config.h"
 #include "../file_manager.h"
@@ -508,8 +507,8 @@ void loop() {
     case Phase::Linger:
       if (g_pushPending && g_signedCache && !g_screenActive && offlineWaitOver(now) &&
           (g_pushImmediate || now - g_lastStartMs >= kMinBackgroundGapMs)) { startJob(Job::Sync); break; }
-      // A Check for updates rides on it. X4: no linger, the keyboard is off while Wi-Fi is on.
-      if ((radio::kExclusive || now >= g_lingerEnd) && !g_screenActive && !updnotice::busy()) teardown();
+      // X4: no linger, the keyboard is off while Wi-Fi is on.
+      if ((radio::kExclusive || now >= g_lingerEnd) && !g_screenActive) teardown();
       break;
   }
 
@@ -790,8 +789,6 @@ static void fillRows(ScreenModel& m) {
 }
 
 bool wifiInUse() { return g_inited && g_phase != Phase::Idle; }
-bool syncIdle() { return !g_inited || g_phase == Phase::Idle; }
-bool networkQuiet() { return !g_inited || ((g_phase == Phase::Idle || g_phase == Phase::Linger) && !g_engine->busy()); }
 
 void radioTakenOver() {
   if (!g_inited) return;

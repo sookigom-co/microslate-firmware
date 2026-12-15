@@ -441,7 +441,7 @@ void startDownload() {
   g_phase.store(Phase::Preparing);
   msync::DeviceTransport::psramBegin();   // TLS memory from PSRAM, as for sync
   g_taskRunning.store(true);
-  // 16 KB stack: the TLS handshake runs here (as the firmware update).
+  // 16 KB stack: the TLS handshake runs here.
   if (xTaskCreate(installTask, "ms_reader", 16384, nullptr, 1, nullptr) != pdPASS) {
     g_taskRunning.store(false);
     finish(Phase::Failed, "Not enough memory.");
@@ -707,15 +707,6 @@ void boot() {
   if (!resume) return;
   setReinstallFlag(false);   // once: a failed reinstall waits for the writer (Settings > Wi-Fi > Reader)
   if (reinstallNeeded()) g_resumePending = true;
-}
-
-// Runs when the writer taps Install on a MicroSlate update, before anything is written: the download goes into the
-// reader's slot, so afterwards the slot can no longer say which reader it held. The new version (or, after a failed
-// update, the next start) downloads the chosen reader again.
-void beforeMicroSlateUpdate() {
-  refresh();
-  if (g_hasReader && indexOf(g_marker.id) >= 0) saveWanted(g_marker.id);
-  if (indexOf(g_wanted) >= 0) setReinstallFlag(true);
 }
 
 void key(uint8_t k) {

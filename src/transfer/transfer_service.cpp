@@ -11,7 +11,6 @@
 #include "../file_manager.h"
 #include "../i18n.h"
 #include "../wifi_sync.h"
-#include "../update/update_notice.h"
 #include "../settings_menu.h"
 #include "../sync/cloud_service.h"
 #include "../diag/mem_diag.h"
@@ -398,8 +397,8 @@ void stop() {
   g_phase = Phase::Off;
   wifiHold(false);
   WiFi.setSleep(true);
-  // A sync still running keeps Wi-Fi and switches it off when done; so does a Check for updates.
-  if (!cloud::wifiInUse() && !updnotice::busy()) wifiQuickEnd();
+  // A sync still running keeps Wi-Fi and switches it off when done.
+  if (!cloud::wifiInUse()) wifiQuickEnd();
   delete[] g_list;
   g_list = nullptr;
   g_count = 0;

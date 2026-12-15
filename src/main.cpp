@@ -37,9 +37,7 @@
 #include "sync/cloud_service.h"
 #include "sleep/sleep_screen.h"
 #include "transfer/transfer_service.h"
-#include "update/fw_update.h"
 #include "update/readers.h"
-#include "update/update_notice.h"
 #include "editor_prof.h"
 #include "keyboard_layout.h"
 #include "frontlight.h"
@@ -230,7 +228,6 @@ static void updateScreen() {
     case UIState::LAYOUT_EDITOR:      drawLayoutEditor(renderer, gpio); break;
     case UIState::WIFI_SYNC:          drawSyncScreen(renderer, gpio); break;
     case UIState::TRANSFER:           drawTransferScreen(renderer, gpio); break;
-    case UIState::FW_UPDATE:          drawFwUpdateScreen(renderer, gpio); break;
     case UIState::READER:             drawReaderScreen(renderer, gpio); break;
     case UIState::SLEEP_PICTURES:     drawSleepPictures(renderer, gpio); break;
     case UIState::MY_WORDS:           drawMyWords(renderer, gpio); break;
@@ -404,7 +401,6 @@ void setup() {
 
 // Enter deep sleep - matches crosspoint pattern
 void enterDeepSleep(SleepReason reason) {
-  if (fwupdate::installing()) return;   // the install finishes and restarts on its own; sleeping would abandon it
   DBG_PRINTF("Entering deep sleep (%s)...\n",
              reason == SleepReason::POWER_LONGPRESS ? "power button" : "idle timeout");
   light::off();
@@ -457,16 +453,13 @@ static void showUnsavedWarning(uint8_t level) {
 }
 
 // The short power press and the touch home swipe: the open note is saved, the screen is closed the way its own Back
-// closes it (Wi-Fi off, the update check stopped), then the main menu. A note that could not be saved keeps the
-// editor open with the warning; a firmware install keeps its screen until it restarts.
+// closes it (Wi-Fi off), then the main menu. A note that could not be saved keeps the editor open with the warning.
 void goToMainMenu() {
-  if (fwupdate::installing()) return;
   if (noteLeftUnsaved()) {
     showUnsavedWarning(1);
     return;
   }
   if (currentState == UIState::WIFI_SYNC) wifiSyncStop();
-  else if (currentState == UIState::FW_UPDATE) fwupdate::key(HID_KEY_ESCAPE);   // its Back: stops the check, Wi-Fi off
   if (currentState != UIState::MAIN_MENU) {
     currentState = UIState::MAIN_MENU;
     screenDirty = true;
@@ -544,7 +537,6 @@ static uint8_t dirKey(Dir d) {
       return !kClassicUi ? 0 : d == Dir::Up ? HID_KEY_UP : d == Dir::Down ? HID_KEY_DOWN : 0;
     case UIState::WIFI_SYNC:
     case UIState::TRANSFER:
-    case UIState::FW_UPDATE:
     case UIState::READER:   // Left/Right step the list too (button-only: Left = up, touch: Right = up)
       if (d == Dir::Up || d == (kClassicUi ? Dir::Left : Dir::Right)) return HID_KEY_UP;
       return HID_KEY_DOWN;
@@ -668,8 +660,7 @@ static void processPhysicalButtons() {
     if (millis() - backPressStart > 5000) {
       restartTriggered = true;
       // Text not saved (card gone or failing): the first hold warns, a second one (while the warning shows) restarts
-      // anyway. A firmware install is never cut by a restart.
-      if (fwupdate::installing()) return;
+      // anyway.
       if (editorSdWarn != 3 && noteLeftUnsaved()) {
         showUnsavedWarning(3);
         return;
@@ -766,7 +757,6 @@ static void processPhysicalButtons() {
 
     case UIState::WIFI_SYNC:
     case UIState::TRANSFER:
-    case UIState::FW_UPDATE:
     case UIState::READER: {
       if (btnUp && !btnUpLast) tapKey(dirKey(Dir::Up));
       if (btnDown && !btnDownLast) tapKey(dirKey(Dir::Down));
@@ -923,9 +913,7 @@ void loop() {
   // Process WiFi sync HTTP clients when active
   if (isWifiSyncActive()) wifiSyncLoop();
   transfer::loop();
-  fwupdate::loop();
   readers::loop();
-  updnotice::loop();
 
   // CRITICAL: Process buttons BEFORE checking wasAnyPressed() to avoid consuming button states
   processPhysicalButtons();
@@ -1051,7 +1039,7 @@ void loop() {
 
   // Check for idle timeout (skip while WiFi sync is active). Text the card does not hold (card gone, or a save that
   // failed) keeps the device awake with the warning; it tries again after another idle period.
-  if (!isWifiSyncActive() && !fwupdate::keepAwake() && !readers::keepAwake() && !updnotice::busy()
+  if (!isWifiSyncActive() && !readers::keepAwake()
       && millis() - lastActivityTime > IDLE_TIMEOUT) {
     if (noteLeftUnsaved()) {
       if (!editorSdWarn) showUnsavedWarning(1);

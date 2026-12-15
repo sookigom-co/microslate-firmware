@@ -18,7 +18,6 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio);
 void drawSleepPictures(GfxRenderer& renderer, HalGPIO& gpio);
 void drawMyWords(GfxRenderer& renderer, HalGPIO& gpio);
 void drawTransferScreen(GfxRenderer& renderer, HalGPIO& gpio);
-void drawFwUpdateScreen(GfxRenderer& renderer, HalGPIO& gpio);
 void drawReaderScreen(GfxRenderer& renderer, HalGPIO& gpio);
 
 // The main menu, top to bottom: Notes, Transfer, Sync, the installed reader (dual boot), Settings. The screen and the
